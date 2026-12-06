@@ -69,6 +69,7 @@ public class LinkService extends AccessibilityService {
     /**
      * Learns what identifies the saved TV (once), and follows it to a new address when it hasn't answered for a while
      * and is found elsewhere on the network (the router gave it another address). An off TV is just looked for again.
+     * The saved input is put right when the box is on another HDMI port (read from HDMI-CEC).
      */
     private static void keepTvFound(Context context) {
         Tv now = tv;
@@ -76,6 +77,17 @@ public class LinkService extends AccessibilityService {
         if (config == null) {
             // Not set up yet: the TV may have been off at the first look (an off TV isn't found), so look again.
             if (TvFinder.setUpAlone(context)) reload(context);
+            return;
+        }
+        // The box moved to another HDMI port, or was given the wrong one (tvlink_tv): the TV showing this box would
+        // look like another input, so Back did nothing and Home switched the TV away (Dec 6).
+        int port = TvFinder.hdmiPort(context);
+        String input = port > 0 ? TvFinder.inputFor(config.kind, port) : null;
+        if (input != null && !input.equals(config.input)) {
+            android.util.Log.i("TvFinder", "box is on " + input + ", not " + config.input);
+            config = config.withInput(input);
+            config.save(context);
+            reload(context);
             return;
         }
         if (now == null) return;

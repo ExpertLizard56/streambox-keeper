@@ -29,6 +29,10 @@ final class TvConfig {
         return new TvConfig(kind, newAddress, input, newId);
     }
 
+    TvConfig withInput(String newInput) {
+        return new TvConfig(kind, address, newInput, id);
+    }
+
     static TvConfig load(Context context) {
         SharedPreferences prefs = prefs(context);
         String kind = prefs.getString("kind", null);
