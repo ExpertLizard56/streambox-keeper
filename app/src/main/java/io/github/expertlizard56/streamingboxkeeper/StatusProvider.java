@@ -17,6 +17,7 @@ import android.net.Uri;
  *   lastRestart      the same for the weekly restart
  *   lastAppUpdate    the last app it updated
  *   lastSettingsFix  when Keep my settings last put settings back after a firmware update, and which; empty until then
+ *   wifiDrops        Wi-Fi drops in the last 7 days ("2 drops this week, longest 40 min"); empty when none
  *   tvRemote         the TV remote in words (LinkService.describe)
  *   tvRemoteProblem  what's wrong with it, or empty
  */
@@ -38,6 +39,7 @@ public class StatusProvider extends ContentProvider {
             rows.addRow(new Object[] {key, prefs.getString(key, "Not Yet")});
         }
         rows.addRow(new Object[] {"lastSettingsFix", prefs.getString("lastSettingsFix", "")});
+        rows.addRow(new Object[] {"wifiDrops", Check.dropsThisWeek(context)});
         rows.addRow(new Object[] {"tvRemote", LinkService.describe(context)});
         String problem = LinkService.problem(context);
         rows.addRow(new Object[] {"tvRemoteProblem", problem == null ? "" : problem});

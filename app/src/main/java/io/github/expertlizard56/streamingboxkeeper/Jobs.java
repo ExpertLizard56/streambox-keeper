@@ -26,7 +26,7 @@ import org.json.JSONObject;
  *  - Cleanup: once a night, 3-6 AM, asleep: close the background apps (am kill-all). After days on, a box can have
  *    hundreds of MB in swap and playback stutters; this frees most of it.
  *  - Restart: at most once a week, after that night's cleanup, if swap is still over 250 MB, asleep, and the TV isn't
- *    on (asked over HDMI-CEC). One-touch play is switched off for the restart, so the box coming back up doesn't turn
+ *    on (asked over HDMI-CEC). Check's Back on Wi-Fi after a drop uses the same quiet restart. One-touch play is switched off for the restart, so the box coming back up doesn't turn
  *    the TV on, and switched back on afterwards if it was on.
  * Everything goes through SelfAdb (the box's own system), allowed once on the box.
  */
@@ -69,9 +69,17 @@ final class Jobs {
      * One job now, whatever the hour or state, for testing from a computer:
      * `adb shell am broadcast -a io.github.expertlizard56.streamingboxkeeper.RUN --es job tidy|tidy-result|apps|detect|update|restart
      * -n io.github.expertlizard56.streamingboxkeeper/.TestRun` ("restart" really restarts the box). Only the system shell may send it.
+     * Back on Wi-Fi after a drop: "check" runs a whole 5-minute check; "rejoin" one offline round (Check.rejoin), if the box
+     * is offline; "rejoin:30" first makes the outage 30 minutes old, so the steps can be tried without waiting (from about
+     * 30 minutes that can restart the box). In a debug build "offline:on" / "offline:off" make the box count as offline or
+     * not (Check.testOffline), since an emulator's Ethernet can't be taken down.
      */
     static void runOne(Context context, String job) {
         SharedPreferences prefs = context.getSharedPreferences("keeper", Context.MODE_PRIVATE);
+        if (job != null && job.startsWith("rejoin")) {
+            rejoinTest(context, job);
+            return;
+        }
         switch (job == null ? "" : job) {
             case "tidy": prefs.edit().putLong("tidiedAt", System.currentTimeMillis()).apply(); tidy(context, prefs); break;
             case "tidy-result": readTidy(context, prefs); break;
@@ -79,8 +87,24 @@ final class Jobs {
             case "detect": detect(context); break;
             case "update": Updater.check(context); break;
             case "restart": restartIfNeeded(context, prefs, System.currentTimeMillis(), true); break;
+            case "check": Check.run(context); break;
+            case "offline:on": case "offline:off":
+                prefs.edit().putBoolean("testOffline", job.endsWith("on")).apply();
+                Log.i(TAG, "test: counted as offline " + Check.testOffline(context));
+                break;
             default: Log.w(TAG, "no job " + job);
         }
+    }
+
+    /** "rejoin" or "rejoin:<minutes>" (runOne): one offline round, the outage first made that many minutes old. */
+    private static void rejoinTest(Context context, String job) {
+        if (Check.connected(context)) {
+            Log.i(TAG, "rejoin: the box is online; nothing to do");
+            return;
+        }
+        int minutes = job.startsWith("rejoin:") ? Integer.parseInt(job.substring("rejoin:".length())) : 0;
+        // Its own thread, like Check's: a round can take over 2 minutes, past a broadcast's 60 s.
+        new Thread(() -> Check.rejoin(context, minutes), "streambox-keeper-test").start();
     }
 
     /**
@@ -220,7 +244,7 @@ final class Jobs {
     }
 
     /** The TV says over HDMI-CEC it's on. False if it says standby, or doesn't say. */
-    private static boolean tvOn(Context context) {
+    static boolean tvOn(Context context) {
         try {
             String dump = SelfAdb.shell(context, "dumpsys hdmi_control | grep 'logical_address: 0x00' | head -1");
             return dump.contains("power_status: 0");
@@ -237,14 +261,14 @@ final class Jobs {
      * With one-touch play on, a box coming back from a restart turns its TV on. It's switched off for the restart and
      * remembered, and restoreOneTouchPlay switches it back on at the first check after the box is up again.
      */
-    private static void oneTouchPlayOffForRestart(Context context, SharedPreferences prefs) throws Exception {
+    static void oneTouchPlayOffForRestart(Context context, SharedPreferences prefs) throws Exception {
         String now = SelfAdb.shell(context, "cmd hdmi_control cec_setting get " + ONE_TOUCH);
         if (!now.contains("= 1")) return;
         SelfAdb.shell(context, "cmd hdmi_control cec_setting set " + ONE_TOUCH + " 0");
         prefs.edit().putBoolean("restoreOneTouch", true).commit();
     }
 
-    private static void restoreOneTouchPlay(Context context, SharedPreferences prefs) {
+    static void restoreOneTouchPlay(Context context, SharedPreferences prefs) {
         if (!prefs.getBoolean("restoreOneTouch", false)) return;
         // After the restart's own wake-up has passed: at least two minutes into this boot.
         if (android.os.SystemClock.elapsedRealtime() < 2 * 60 * 1000L) return;

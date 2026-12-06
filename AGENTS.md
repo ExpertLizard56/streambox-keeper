@@ -40,9 +40,9 @@ install`. A failed check stops the commit or push: fix what it says, and never s
 
 | File | What |
 | --- | --- |
-| `MainActivity` | The app's screen: set-up steps, feature switches, last done (Cleanup, Restart, App update, Wi-Fi rejoin `lastRejoin`, Self-update `lastSelfUpdate`, Update check `selfUpdateCheck`: every self-update check's result, worded by `Updater.checkWords`) |
+| `MainActivity` | The app's screen: set-up steps, feature switches, last done (Cleanup, Restart, App update, Wi-Fi rejoin `lastRejoin`: the last drop, what fixed it and the week's count, Self-update `lastSelfUpdate`, Update check `selfUpdateCheck`: every self-update check's result, worded by `Updater.checkWords`) |
 | `Features` | The switches |
-| `Check` | 5-minute wake-up alarm: Keep my settings first (`KeepSettings`), then Wi-Fi rejoin, then the Google Assistant re-check (`Assistant`), then Jobs, then the daily self-update (when app updates are on and it's on their list) |
+| `Check` | 5-minute wake-up alarm: Keep my settings first (`KeepSettings`), then Wi-Fi rejoin (offline: a minute of `cmd wifi start-scan`, then the step `WifiDrops` picks: `svc wifi disable; sleep 3; svc wifi enable` and up to a minute's wait, or a quiet restart like Jobs' (skipped while the TV is on, one-touch play off for it, switched back on at the first check after the box is up, online or not). The outage (`offlineSince`, steps tried) is in the "keeper" prefs, so it outlasts a restart; one round at a time. Back online it records the drop (`wifiDropLog`, `lastRejoin`). `lastNetwork` is the interface it was last online on), then the Google Assistant re-check (`Assistant`), then Jobs, then the daily self-update (when app updates are on and it's on their list) |
 | `Jobs` | Nightly cleanup, weekly restart (one-touch play off just for the restart); runs the app updates |
 | `AppSources`, `AppsActivity` | App updates for any app: a Downloader code (its aftv.news page names the link), a GitHub page (newest release, the file for this box's processor) or a direct .apk link; only the same package, newer, installs. It installs when that app isn't in use (`inUse`: on screen while awake, or playing sound, from one `IN_USE` shell call), asleep or not. `KNOWN` apps (SmartTube, Moonlight, Home Watch) go on the list once, when first seen on the box, even after setup (`knownOffered`); one taken off stays off |
 | `Updater` | Self-update from this repository's GitHub releases (`streambox-keeper-<version>.apk`), for StreamBox Keeper's own listing in the app updates (AppSources skips it); writes that listing's status |
@@ -56,12 +56,13 @@ install`. A failed check stops the commit or push: fix what it says, and never s
 | `RemoteMic` | A remote whose buttons work but whose mic Google TV never set up (paired during first setup, Onn 4K Plus Nov 14: voice search heard nothing): a bonded LE device named like a remote ("Remote" in its name) whose address is missing from, or not READY in, the remote service's "BLE remotes:" list (`dumpsys bluetooth_manager` and `dumpsys activity service com.google.android.tv.remote.service/.RemoteService`, one SelfAdb call). The main screen then says to forget the remote and pair it again; nothing when there's no remote service (the emulator) |
 | `RemapApps` | A button-remapping app (Button Mapper...) gets the remote's buttons, except the Input button: the CleanYourTV home screen's own button helpers are switched off while one is on. Android hands each key to every key-filtering app at once, so a remapper mapped to the Input button acts too; if that pushes the input menu away within 0.9 s, LinkService opens it again |
 | `BlockedKeys`, `BlockedKeysActivity` | Disable remote buttons (an app button for an app that isn't installed): added on their own page by pressing them, each one a card that removes it; LinkService takes them first, after the Input button. The buttons InputKey refuses, and Input itself, can't be added |
-| `StatusProvider` | Read only, for another app on the box (a health monitor): `content://io.github.expertlizard56.streamingboxkeeper.status`, rows of name and value (version, lastTidy, lastRestart, lastAppUpdate, lastSettingsFix, tvRemote, tvRemoteProblem). Nothing private goes in it: any app can read it |
+| `WifiDrops` | Back on Wi-Fi after a drop's plain-Java decision (unit tested): only on a box last online on Wi-Fi (`wlan`; Ethernet or never seen online gets the scan only), about 10 min offline Wi-Fi off and on (again every 30 min), about 30 min a restart, once per outage and never within 6 hours of the last one (`rejoinRestartAt` or the weekly `restartedAt`). Also keeps the last 7 days' drops and words them ("Back after 12 min (Wi-Fi off and on); 2 drops this week, longest 40 min") |
+| `StatusProvider` | Read only, for another app on the box (a health monitor): `content://io.github.expertlizard56.streamingboxkeeper.status`, rows of name and value (version, lastTidy, lastRestart, lastAppUpdate, lastSettingsFix, wifiDrops: "2 drops this week, longest 40 min" or empty, tvRemote, tvRemoteProblem). Nothing private goes in it: any app can read it |
 | `Tv`, `Roku`, `FireTv`, `TvConfig`, `TvFinder` | The TV: which one (found by itself), and talking to it. FireTv watches the TV from a shell loop on it that looks (three dumpsys calls) only when the TV's event log says something changed, plus every 20 s (`WATCH`); never poll dumpsys in a tight loop there (Dec 6: a 0.4 s loop used ~40% of a core and made the TV lag) |
 | `InputPanelActivity`, `SetupActivity` | The input menu; finding and picking the TV |
 | `Screen` | The one look of the app's own pages (title, line, cards with a white edge when chosen), like Apps To Keep Updated: every new page uses it |
 | `app/firekeys` | FireKeys, kept running on a Fire TV for fast input switching (build.sh puts it in assets) |
-| `app/src/test` | The unit tests the push hook runs: `Jobs.compare`, `AppSources.validSource`, `Updater.sha256`, `Assistant.parse`, `Streams`, `BlockedKeys`, `RemoteMic.parse`, `KeptSettings`, `Updater.checkWords` |
+| `app/src/test` | The unit tests the push hook runs: `Jobs.compare`, `AppSources.validSource`, `Updater.sha256`, `Assistant.parse`, `Streams`, `BlockedKeys`, `RemoteMic.parse`, `KeptSettings`, `Updater.checkWords`, `WifiDrops` |
 
 ## Releasing
 
@@ -75,7 +76,10 @@ StreamBox Keeper" on pick it up within a day.
 don't arrive either, so what a remote button does there is only tested with a real remote. The `onn_s905x5m` emulator
 (Android 14) does show the "Allow USB debugging?" question (Nov 14: Ask now, tick Always allow, allow it), so system
 access (and with it installing and switching the remote on in one press, and the Assistant switch) can be tested there.
-The main screen only makes the box ask when Ask now is pressed (`SelfAdb.knownAllowed`).
+The main screen only makes the box ask when Ask now is pressed (`SelfAdb.knownAllowed`). Its network is Ethernet (eth0) and can't be taken down without root, so Back on Wi-Fi after a drop is tested with
+TestRun's debug-only `offline:on`/`offline:off`, `rejoin:<minutes>` (one round, the outage made that old) and `check`
+(Dec 6: scan only on Ethernet, Wi-Fi off and on at 10 min, the restart at 30 min and nothing more after it, the drop
+recorded once back). Whether Wi-Fi off and on brings a real box back can only be seen on one.
 
 ## Real box notes (Onn 4K Pro, Android 14)
 

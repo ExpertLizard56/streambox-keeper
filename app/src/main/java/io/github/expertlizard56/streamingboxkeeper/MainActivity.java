@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
         View firstSwitch = null;
         firstSwitch = feature(Features.REMOTE, "Remote controls the TV",
                 "When the TV is on another input, the remote's arrows, OK and Back go to the TV.");
-        feature(Features.WIFI, "Back on Wi-Fi after a drop", "A sleeping box rejoins within 5 minutes.");
+        feature(Features.WIFI, "Back on Wi-Fi after a drop", "A sleeping box rejoins within 5 minutes. If not, Wi-Fi off and on, then one restart while the TV is off.");
         feature(Features.CLEANUP, "Nightly cleanup", "Closes background apps at night while the box sleeps.");
         feature(Features.RESTART, "Weekly restart when needed",
                 "At night, only if memory stays full and the TV is off.");
