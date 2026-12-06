@@ -17,7 +17,8 @@ import okio.BufferedSource;
 
 /**
  * An Amazon Fire TV smart TV, through its network debugging (ADB on port 5555). The first connection asks on the TV
- * to allow this box; answer Always allow. A small loop on the TV reports what it shows whenever that changes. Keys go
+ * to allow this box; answer Always allow. A small loop on the TV reports what it shows whenever its event log says that
+ * changed (WATCH). Keys go
  * into the TV's virtual keyboard as real presses and releases, so a held arrow repeats on the TV like its own remote.
  * Inputs switch with the TV's own HDMI keys, pressed by FireKeys: a small program the box copies to the TV and keeps
  * running for the connection (streambox-keeper/firekeys), as the TV's own `input keyevent` takes ~0.9 s to start for
@@ -27,16 +28,25 @@ import okio.BufferedSource;
 final class FireTv implements Tv {
 
     /**
-     * Prints "S|<wakefulness>|<HDMI hardware shown, or empty>|<resumed activity>" when any of them changes, and "P"
-     * every 4 seconds so a connection that died without closing (the box's Wi-Fi dropped) shows up as silence.
+     * Prints "S|<wakefulness>|<HDMI hardware shown, or empty>|<resumed activity>" when any of them changes, and "P" at
+     * least every 4 seconds so a connection that died without closing (the box's Wi-Fi dropped) shows up as silence.
+     * It looks only when the TV's event log says something changed (an app or input opened, the screen on or off), once
+     * more 1.5 s later (the HDMI input shows in tv_input a moment after its activity), and every 20 s in case an event
+     * was missed. It used to look every 0.4 s: each look is three dumpsys calls, ~0.3 s of CPU on this TV while it shows
+     * an HDMI input, and `dumpsys activity` holds the window manager's lock, so the TV's own menus and remote lagged
+     * (Dec 6, AFTTIFF43: about 40% of a core, all the time the TV remote was on).
      */
-    private static final String WATCH = "l=; n=0; while :; do"
-            + " n=$((n+1)); [ $n -ge 10 ] && echo P && n=0;"
+    private static final String WATCH = "exec 2>/dev/null; l=; c(){"
             + " w=$(dumpsys power | grep -m1 -o 'mWakefulness=[A-Za-z]*');"
             + " a=$(dumpsys activity activities | grep -m1 mResumedActivity);"
             + " h=; case \"$a\" in *PassthroughPlayer*) h=$(dumpsys tv_input"
             + " | grep -o 'HDMIInputService/HW[0-9]*, pkg=[^}]*}, mCallback: android' | head -1 | grep -o 'HW[0-9]*');; esac;"
-            + " s=\"$w|$h|$a\"; [ \"$s\" != \"$l\" ] && echo \"S|$s\" && l=$s; sleep 0.4; done";
+            + " s=\"$w|$h|$a\"; [ \"$s\" != \"$l\" ] && echo \"S|$s\" && l=$s; };"
+            + " c; logcat -b events -T 1 -s am_set_resumed_activity am_new_intent screen_toggled power_sleep_requested"
+            + " | { t=4; i=0; while :; do"
+            + " if read -t $t x; then while read -t 0.3 x; do :; done; c; t=1.5; i=0;"
+            + " else i=$((i+1)); if [ $t != 4 ] || [ $i -ge 5 ]; then c; i=0; fi; t=4; fi;"
+            + " echo P || break; done; pkill -P $$ logcat; }";
     private static final Pattern HDMI_STATE = Pattern.compile("HDMIInputService/(HW[0-9]+): info: .*?; state: ([0-9])");
 
     private final String host;
