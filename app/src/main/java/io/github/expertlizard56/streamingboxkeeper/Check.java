@@ -9,6 +9,7 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -23,8 +24,8 @@ import java.util.Collections;
  * start-scan" through the box's own ADB (SelfAdb), up to a minute; Android then rejoins. When that's not enough on a box
  * whose network is Wi-Fi it steps up (WifiDrops decides): Wi-Fi off and on after about 10 minutes, a quiet restart
  * (only with the TV off, one-touch play off for it) after about 30. Each drop is recorded: what fixed it, how long it
- * lasted, and the last 7 days' count and longest. The scan and Wi-Fi off and on keep the screen off and the TV
- * untouched. Connected, on Wi-Fi or Ethernet, it runs the upkeep jobs (Jobs), and once a day looks for a
+ * lasted, and the last 7 days' count and longest; a box that's just starting up isn't a drop. The scan and Wi-Fi off
+ * and on keep the screen off and the TV untouched. Connected, on Wi-Fi or Ethernet, it runs the upkeep jobs (Jobs), and once a day looks for a
  * newer StreamBox Keeper on GitHub (Updater, when it's on the app updates list and those are on). With Google Assistant switched off
  * (Assistant, Features.ASSISTANT) it also re-reads both halves of that, since a system update can undo either. With
  * Keep my settings on (KeepSettings) it first puts back what a firmware update reset.
@@ -32,7 +33,6 @@ import java.util.Collections;
 public class Check extends BroadcastReceiver {
 
     static final String TAG = "BoxKeeper";
-    private static final long EVERY_MS = 5 * 60 * 1000;
     private static final long SCAN_FOR_MS = 60 * 1000;
     private static final long UPDATE_EVERY_MS = 24 * 60 * 60 * 1000;
 
@@ -41,7 +41,7 @@ public class Check extends BroadcastReceiver {
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
         PendingIntent next = PendingIntent.getBroadcast(context, 0, new Intent(context, Check.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        long when = SystemClock.elapsedRealtime() + EVERY_MS;
+        long when = WifiDrops.nextCheck(SystemClock.elapsedRealtime());
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) {
             alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, when, next);
         } else {
@@ -62,6 +62,7 @@ public class Check extends BroadcastReceiver {
         awake.acquire(10 * 60 * 1000);  // a download and an install fit easily
         new Thread(() -> {
             try {
+                forgetOldDrops(prefs(context));
                 // First, so settings a firmware update reset are back before anything else runs (KeepSettings).
                 if (Features.on(context, Features.KEEP_SETTINGS)) KeepSettings.run(context);
                 // Also when the box came back up still offline (a restart to get back on Wi-Fi), not only from Jobs.
@@ -87,8 +88,9 @@ public class Check extends BroadcastReceiver {
 
     /**
      * One offline round: the scan, then, if that didn't bring it back, the next step WifiDrops picks (Wi-Fi off and
-     * on, or a quiet restart). The outage (offlineSince and the steps tried) is kept in the prefs, so it carries over a
-     * restart. testMinutes > 0 (from TestRun only) makes the outage that many minutes old first.
+     * on, or a quiet restart). The outage (WifiDrops.Outage and the steps tried) is kept in the prefs, so it carries over
+     * a restart; its length so far is saved every round. testMinutes > 0 (from TestRun only) makes the outage that many
+     * minutes old first.
      */
     static void rejoin(Context context, int testMinutes) {
         // One round at a time: a check at start-up or after an update can come while the alarm's round is running.
@@ -105,21 +107,23 @@ public class Check extends BroadcastReceiver {
 
     private static void rejoinRound(Context context, int testMinutes) {
         SharedPreferences prefs = prefs(context);
-        long now = System.currentTimeMillis();
-        long since = prefs.getLong("offlineSince", 0);
-        // Not set yet, or the clock went back (no network time after a restart): the outage counts from now.
-        if (since == 0 || since > now) since = now;
-        if (testMinutes > 0) since = now - testMinutes * WifiDrops.MINUTE_MS;
-        prefs.edit().putLong("offlineSince", since).apply();
+        WifiDrops.Outage outage = outage(context, prefs);
+        if (outage == null || testMinutes > 0) {
+            outage = WifiDrops.Outage.open(bootCount(context), SystemClock.elapsedRealtime(),
+                    testMinutes * WifiDrops.MINUTE_MS);
+        }
+        save(prefs.edit(), outage).apply();
         SelfAdb.allowNetworkWhileAsleep(context);  // a round can outlast an asleep alarm's 10 seconds of network
 
         if (waitOnline(context, true)) {
             online(context, WifiDrops.BY_SCAN);
             return;
         }
-        now = System.currentTimeMillis();
-        long offline = now - since;
-        long wifiAt = prefs.getLong("offlineWifiAt", 0);
+        outage = outage.seen(bootCount(context), SystemClock.elapsedRealtime());
+        save(prefs.edit(), outage).apply();
+        long now = System.currentTimeMillis();  // only for the 6 hours between restarts
+        long offline = outage.soFar;
+        long wifiAt = prefs.getLong("offlineWifiAtMs", 0);
         boolean restarted = prefs.getLong("offlineRestartAt", 0) > 0;
         long lastRestart = Math.max(prefs.getLong("rejoinRestartAt", 0), prefs.getLong("restartedAt", 0));
         String network = prefs.getString("lastNetwork", null);
@@ -130,7 +134,8 @@ public class Check extends BroadcastReceiver {
         }
         if (step == WifiDrops.Step.WIFI_OFF_ON) {
             Log.i(TAG, "still not connected after " + WifiDrops.duration(offline) + ": Wi-Fi off and on");
-            prefs.edit().putLong("offlineWifiAt", now).putString("offlineLastStep", WifiDrops.BY_WIFI_OFF_ON).apply();
+            prefs.edit().putLong("offlineWifiAtMs", offline)
+                    .putString("offlineLastStep", WifiDrops.BY_WIFI_OFF_ON).apply();
             try {
                 SelfAdb.shell(context, "svc wifi disable; sleep 3; svc wifi enable");
             } catch (Exception e) {
@@ -148,6 +153,7 @@ public class Check extends BroadcastReceiver {
                     .putString("offlineLastStep", WifiDrops.BY_RESTART).commit();
             try {
                 Jobs.oneTouchPlayOffForRestart(context, prefs);
+                save(prefs.edit(), outage.seen(bootCount(context), SystemClock.elapsedRealtime())).commit();
                 SelfAdb.shell(context, "reboot");
             } catch (Exception e) {
                 Log.w(TAG, "restart failed: " + e);
@@ -155,6 +161,34 @@ public class Check extends BroadcastReceiver {
             return;
         }
         Log.i(TAG, "still not connected after " + WifiDrops.duration(offline) + "; next try in 5 minutes");
+    }
+
+    /** The open outage as it is now (after a restart too), or null when none is open. */
+    private static WifiDrops.Outage outage(Context context, SharedPreferences prefs) {
+        if (!prefs.contains("offlineBoot")) return null;
+        return new WifiDrops.Outage(prefs.getInt("offlineBoot", 0), prefs.getLong("offlineFrom", 0),
+                prefs.getLong("offlineEarlier", 0), prefs.getLong("offlineSoFar", 0))
+                .seen(bootCount(context), SystemClock.elapsedRealtime());
+    }
+
+    private static SharedPreferences.Editor save(SharedPreferences.Editor to, WifiDrops.Outage outage) {
+        return to.putInt("offlineBoot", outage.boot).putLong("offlineFrom", outage.from)
+                .putLong("offlineEarlier", outage.earlier).putLong("offlineSoFar", outage.soFar);
+    }
+
+    private static int bootCount(Context context) {
+        return Settings.Global.getInt(context.getContentResolver(), Settings.Global.BOOT_COUNT, 0);
+    }
+
+    /**
+     * Once, at the first check after updating: 0.1.10 measured drops on the wall clock, which network time can move by
+     * days after a restart, so what it recorded can't be trusted. Its open outage goes too.
+     */
+    private static void forgetOldDrops(SharedPreferences prefs) {
+        if (prefs.getBoolean("oldDropsForgotten", false)) return;
+        prefs.edit().remove("wifiDropLog").remove("lastRejoin").remove("offlineSince").remove("offlineWifiAt")
+                .remove("offlineRestartAt").remove("offlineLastStep").putBoolean("oldDropsForgotten", true).apply();
+        Log.i(TAG, "drops recorded by an older version forgotten");
     }
 
     /** Up to a minute for the box to be online; with scan, asks the system for a Wi-Fi scan every 20 s meanwhile. */
@@ -179,7 +213,7 @@ public class Check extends BroadcastReceiver {
     /**
      * Online: remembers the network it's on, and if an outage was open, records the drop (what fixed it and how long
      * it lasted) and closes it. fixedBy null: found online at a check, so the last step taken (a restart, or Wi-Fi off
-     * and on) gets the credit, else it came back by itself.
+     * and on) gets the credit, else it came back by itself. A box that was only starting up records nothing.
      */
     private static void online(Context context, String fixedBy) {
         SharedPreferences prefs = prefs(context);
@@ -187,17 +221,24 @@ public class Check extends BroadcastReceiver {
         if (network != null && !network.equals(prefs.getString("lastNetwork", null))) {
             prefs.edit().putString("lastNetwork", network).apply();
         }
-        long since = prefs.getLong("offlineSince", 0);
-        if (since == 0) return;
-        long now = System.currentTimeMillis();
-        long lasted = Math.max(0, now - since);
+        WifiDrops.Outage outage = outage(context, prefs);
+        if (outage == null) return;
+        SharedPreferences.Editor close = prefs.edit().remove("offlineBoot").remove("offlineFrom")
+                .remove("offlineEarlier").remove("offlineSoFar").remove("offlineWifiAtMs").remove("offlineRestartAt")
+                .remove("offlineLastStep");
+        if (outage.startUp(SystemClock.elapsedRealtime())) {
+            close.apply();
+            Log.i(TAG, "online after starting up; not a drop");
+            return;
+        }
+        long now = System.currentTimeMillis();  // when it ended, for the 7-day log
+        long lasted = outage.soFar;
         if (fixedBy == null) {
             String last = prefs.getString("offlineLastStep", null);
             fixedBy = last != null ? last : WifiDrops.BY_ITSELF;
         }
         String log = WifiDrops.add(prefs.getString("wifiDropLog", ""), now, lasted);
-        prefs.edit().putString("wifiDropLog", log).remove("offlineSince").remove("offlineWifiAt")
-                .remove("offlineRestartAt").remove("offlineLastStep").apply();
+        close.putString("wifiDropLog", log).apply();
         String words = WifiDrops.words(lasted, fixedBy, log, now);
         Log.i(TAG, "back on the network: " + words);
         Jobs.note(prefs, "lastRejoin", words);
