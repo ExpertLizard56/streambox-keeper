@@ -21,8 +21,6 @@ Home Watch's box app, which reads `StatusProvider`), never into this one.
 
 `lefthook.yml` runs these by themselves, so they cost no AI tokens; set them up once per checkout with `lefthook
 install`. A failed check stops the commit or push: fix what it says, and never skip it (`--no-verify`, `LEFTHOOK=0`).
-- **On every commit**: Gitleaks refuses new lines holding a password, token or key (this repo will be public).
-  A false alarm: a `gitleaks:allow` comment on that line.
 - **On commit**, when Java, XML or Gradle files are staged: Android Lint on the app (`./gradlew --console=plain -q
   :app:lintDebug`). Lint already fails on an error (`lint { abortOnError true }` in `app/build.gradle`), so a new
   finding is fixed in the commit that brings it. On Nov 9 it reports 0 errors and 5 warnings: targetSdk 34's old age,
