@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -196,6 +197,36 @@ final class Roku implements Tv {
     @Override
     public void launch(String id) {
         SENDER.execute(() -> post("launch/" + id));
+    }
+
+    /**
+     * A Roku can't say its volume, so a level is set from the bottom: VolumeDown past the end (100 is the top), then
+     * VolumeUp that many times. Takes some seconds; returns at once.
+     */
+    @Override
+    public boolean setVolume(int level) {
+        int n = Math.max(0, Math.min(100, level));
+        SENDER.execute(() -> {
+            for (int i = 0; i < 100; i++) post("keypress/VolumeDown");
+            for (int i = 0; i < n; i++) post("keypress/VolumeUp");
+        });
+        return true;
+    }
+
+    /** One Lit_ key press a character, as the Roku's own phone app types. */
+    @Override
+    public boolean text(String text) {
+        SENDER.execute(() -> {
+            try {
+                for (int i = 0; i < text.length(); ) {
+                    int cp = text.codePointAt(i);
+                    post("keypress/Lit_" + URLEncoder.encode(new String(Character.toChars(cp)), "UTF-8"));
+                    i += Character.charCount(cp);
+                }
+            } catch (Exception ignored) {
+            }
+        });
+        return true;
     }
 
     /** The remote's * key: the picture and sound options over what the TV shows. */

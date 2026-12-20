@@ -50,6 +50,10 @@ interface Tv {
     default boolean setVolume(int level) {
         return false;
     }
+    /** Types this text into what the TV shows (a search box); false if this TV can't. Returns at once. */
+    default boolean text(String text) {
+        return false;
+    }
     /** The TV's own apps as {id, name}. Blocks. */
     default List<String[]> apps() {
         return new ArrayList<>();

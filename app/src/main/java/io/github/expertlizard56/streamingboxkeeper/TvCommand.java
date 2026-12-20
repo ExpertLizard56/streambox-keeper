@@ -22,10 +22,11 @@ import java.util.concurrent.TimeUnit;
  *   inputs     the inputs as id=name fields
  *   key:<name> a remote key on the TV: up down left right ok back play rew ff info
  *   level      level=<the TV's volume, 0-100, or -1 if it can't say> sleep=<minutes until the sleep timer, or 0>
- *   level:<n>  sets the TV's volume (a Fire TV; a Roku can't)
+ *   level:<n>  sets the TV's volume (a Roku: all the way down, then n steps up)
  *   apps       the TV's own apps as id=name fields; launch:<id> opens one
  *   picture    the TV's picture settings (a Fire TV's Display & Sounds, a Roku's * options)
  *   sleep:<n>  turns the TV off in n minutes (0 stops the timer)
+ *   text:<base64 of UTF-8 text>  types it into what the TV shows (a Roku's or Fire TV's search box)
  * Needs the TV remote set up and running (LinkService); otherwise "error=no TV set up".
  */
 final class TvCommand {
@@ -139,6 +140,12 @@ final class TvCommand {
                         int n = Integer.parseInt(c.substring(6));
                         return tv.setVolume(n) ? "level=" + tv.volumeLevel() : "error=this TV can't set its volume to a level";
                     }
+                    if (c.startsWith("text:")) {
+                        String text = new String(android.util.Base64.decode(c.substring(5), android.util.Base64.DEFAULT),
+                                java.nio.charset.StandardCharsets.UTF_8);
+                        if (text.isEmpty() || text.length() > 200) return "error=text must be 1 to 200 characters";
+                        return tv.text(text) ? "ok=text" : "error=this TV can't take typing";
+                    }
                     if (c.startsWith("sleep:")) return sleep(Integer.parseInt(c.substring(6)));
                     if (c.startsWith("launch:") && safeId(c.substring(7))) {
                         tv.launch(c.substring(7));
@@ -150,8 +157,8 @@ final class TvCommand {
                     }
                     return "error=unknown command " + clean(c);
             }
-        } catch (NumberFormatException e) {
-            return "error=not a number";
+        } catch (IllegalArgumentException e) {
+            return "error=not a number or not base64";
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return "error=interrupted";

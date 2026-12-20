@@ -318,6 +318,18 @@ final class FireTv implements Tv {
         });
     }
 
+    @Override
+    public boolean text(String text) {
+        String arg = "'" + text.replace(" ", "%s").replace("'", "'\\''") + "'";
+        sender.execute(() -> {
+            try {
+                run("input text " + arg);
+            } catch (Exception ignored) {
+            }
+        });
+        return true;
+    }
+
     /** Display & Sounds, where the picture mode and the rest of the picture are. */
     @Override
     public boolean picture() {
