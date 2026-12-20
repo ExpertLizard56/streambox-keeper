@@ -1,6 +1,7 @@
 package io.github.expertlizard56.streamingboxkeeper;
 
 import android.content.Context;
+import java.util.ArrayList;
 import java.util.List;
 
 /** The TV this box is plugged into, as LinkService and the input panel see it. One per kind of TV. */
@@ -41,6 +42,25 @@ interface Tv {
     /** The TV's own volume: "up", "down" or "mute". Returns at once. */
     void volume(String which);
 
+    /** The TV's volume, 0 to 100, or -1 if it can't say (a Roku never can). Blocks. */
+    default int volumeLevel() {
+        return -1;
+    }
+    /** Sets the TV's volume to this level (0 to 100); false if it can't. Blocks. */
+    default boolean setVolume(int level) {
+        return false;
+    }
+    /** The TV's own apps as {id, name}. Blocks. */
+    default List<String[]> apps() {
+        return new ArrayList<>();
+    }
+    /** Opens one of apps() by its id. Returns at once. */
+    default void launch(String id) {
+    }
+    /** Opens the TV's picture settings; false if this TV has none to open. Returns at once. */
+    default boolean picture() {
+        return false;
+    }
     /** When the TV last answered (System.currentTimeMillis()), or 0 if it hasn't since this app started. */
     long lastAnswered();
 

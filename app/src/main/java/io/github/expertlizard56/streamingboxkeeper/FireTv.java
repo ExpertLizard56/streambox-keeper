@@ -256,6 +256,80 @@ final class FireTv implements Tv {
         type("input keyevent " + (on ? 224 : 223));
     }
 
+    private static final Pattern LEVEL = Pattern.compile("volume is ([0-9]+)");
+    private static final Pattern ACTIVITY = Pattern.compile("^\\s*([A-Za-z0-9_.]+)/([A-Za-z0-9_.$]+)\\s*$", Pattern.MULTILINE);
+
+    /** The media volume (what reaches the TV's speakers or its optical out), 0 to 100 on this TV. */
+    @Override
+    public int volumeLevel() {
+        try {
+            Matcher m = LEVEL.matcher(run("media volume --stream 3 --get"));
+            return m.find() ? Integer.parseInt(m.group(1)) : -1;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    @Override
+    public boolean setVolume(int level) {
+        try {
+            run("media volume --stream 3 --set " + Math.max(0, Math.min(100, level)));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** The apps on the TV's home screen, as package/activity. */
+    @Override
+    public List<String[]> apps() {
+        List<String[]> items = new ArrayList<>();
+        try {
+            Matcher m = ACTIVITY.matcher(run("cmd package query-activities --brief -a android.intent.action.MAIN"
+                    + " -c android.intent.category.LEANBACK_LAUNCHER"));
+            while (m.find()) {
+                String pkg = m.group(1);
+                if (pkg.contains("troubleshooting")) continue;
+                String act = m.group(2).startsWith(".") ? pkg + m.group(2) : m.group(2);
+                items.add(new String[] {pkg + "/" + act, appName(pkg)});
+            }
+        } catch (Exception ignored) {
+        }
+        return items;
+    }
+
+    private static String appName(String pkg) {
+        if (pkg.equals("com.amazon.firebat")) return "Prime Video";
+        if (pkg.equals("com.disney.disneyplus")) return "Disney+";
+        if (pkg.equals("com.netflix.ninja")) return "Netflix";
+        if (pkg.equals("com.amazon.firetv.youtube")) return "YouTube";
+        String[] parts = pkg.split("\\.");
+        String last = parts[parts.length - 1];
+        return last.isEmpty() ? pkg : Character.toUpperCase(last.charAt(0)) + last.substring(1);
+    }
+
+    @Override
+    public void launch(String id) {
+        sender.execute(() -> {
+            try {
+                run("am start -n " + id);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    /** Display & Sounds, where the picture mode and the rest of the picture are. */
+    @Override
+    public boolean picture() {
+        sender.execute(() -> {
+            try {
+                run("am start -a android.settings.DISPLAY_SETTINGS");
+            } catch (Exception ignored) {
+            }
+        });
+        return true;
+    }
+
     @Override
     public void volume(String which) {
         type("input keyevent " + ("up".equals(which) ? 24 : "down".equals(which) ? 25 : 164));

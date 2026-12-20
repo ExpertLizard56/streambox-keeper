@@ -33,6 +33,7 @@ final class Roku implements Tv {
     /** A repeat that never sees its key released (a lost key-up) stops by itself. */
     private static final long REPEAT_LIMIT_MS = 20000;
     private static final Pattern APP_ID = Pattern.compile("<app id=\"([^\"]+)\"");
+    private static final Pattern APP = Pattern.compile("<app id=\"([^\"]+)\"[^>]*>([^<]*)</app>");
     private static final Pattern INPUT = Pattern.compile("<app id=\"(tvinput\\.[^\"]+)\"[^>]*>([^<]*)</app>");
 
     /** One queue for every command, so presses reach the TV in the order they were made. */
@@ -177,6 +178,31 @@ final class Roku implements Tv {
         }
         items.add(new String[] {HOME, "Roku Home"});
         return items;
+    }
+
+    @Override
+    public List<String[]> apps() {
+        List<String[]> items = new ArrayList<>();
+        String apps = get("query/apps");
+        if (apps != null) {
+            Matcher m = APP.matcher(apps);
+            while (m.find()) {
+                if (!m.group(1).startsWith("tvinput.")) items.add(new String[] {m.group(1), m.group(2).trim()});
+            }
+        }
+        return items;
+    }
+
+    @Override
+    public void launch(String id) {
+        SENDER.execute(() -> post("launch/" + id));
+    }
+
+    /** The remote's * key: the picture and sound options over what the TV shows. */
+    @Override
+    public boolean picture() {
+        SENDER.execute(() -> post("keypress/Info"));
+        return true;
     }
 
     @Override
