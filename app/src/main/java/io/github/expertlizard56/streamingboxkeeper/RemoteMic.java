@@ -1,13 +1,6 @@
 package io.github.expertlizard56.streamingboxkeeper;
 
 import android.content.Context;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * A remote whose buttons work but whose mic Google TV never set up. Seen on an Onn 4K Plus, Nov 14: the remote was
@@ -37,12 +30,6 @@ final class RemoteMic {
     private static final String SPLIT = "===remote service===";
     private static final String READ = "dumpsys bluetooth_manager; echo " + SPLIT
             + "; dumpsys activity service " + SERVICE;
-    /** A MAC address. */
-    private static final String ADDRESS = "([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})";
-    /** A line of the Bluetooth dump's bonded list: address, transports in brackets, then the name. */
-    private static final Pattern BONDED = Pattern.compile("^" + ADDRESS + "\\s*\\[([^\\]]*)\\]\\s*(.*)$");
-    /** A line of the remote service's BLE remotes list: name (address): state, ... */
-    private static final Pattern KNOWN = Pattern.compile("^(.+?)\\s*\\(\\s*" + ADDRESS + "\\s*\\)\\s*:\\s*([^,]+)");
 
     private RemoteMic() {
     }
@@ -71,68 +58,8 @@ final class RemoteMic {
      * no "BLE remotes:" section to compare with (no remote service on this box, or not Google TV): nothing to say.
      */
     static State parse(String out) {
-        String dump = out == null ? "" : out;
-        int split = dump.indexOf(SPLIT);
-        if (split < 0) return null;
-        Map<String, String> known = knownRemotes(dump.substring(split + SPLIT.length()));
-        if (known == null) return null;
-        for (String[] remote : bondedRemotes(dump.substring(0, split))) {
-            // The address is the key: the remote service has its own idea of the name, which needn't match.
-            String state = known.get(remote[0]);
-            if (state == null || !"READY".equalsIgnoreCase(state)) return new State(remote[1]);
-        }
-        return new State(null);
-    }
-
-    /** The bonded LE devices named like a remote, as {address, name}, in the dump's order. */
-    private static List<String[]> bondedRemotes(String dump) {
-        List<String[]> found = new ArrayList<>();
-        boolean bonded = false;
-        for (String line : dump.split("\n")) {
-            String l = line.trim();
-            if (l.startsWith("Bonded devices:")) {
-                bonded = true;
-                continue;
-            }
-            if (!bonded || l.isEmpty()) continue;
-            Matcher m = BONDED.matcher(l);
-            if (!m.matches()) {
-                bonded = false;  // the list ended: another section's heading, or anything else
-                continue;
-            }
-            // BR/EDR alone is a phone, a soundbar or an older remote: its mic isn't this service's business.
-            if (!m.group(2).contains("LE")) continue;
-            String name = m.group(3).trim();
-            if (!name.toLowerCase(Locale.ROOT).contains("remote")) continue;
-            found.add(new String[] {address(m.group(1)), name});
-        }
-        return found;
-    }
-
-    /** The remotes the remote service knows, address to state ("READY", ...); null when it has no "BLE remotes:" list. */
-    private static Map<String, String> knownRemotes(String dump) {
-        Map<String, String> found = null;
-        boolean section = false;
-        for (String line : dump.split("\n")) {
-            String l = line.trim();
-            if (l.startsWith("BLE remotes:")) {
-                found = new HashMap<>();
-                section = true;
-                continue;
-            }
-            if (!section || l.isEmpty()) continue;
-            Matcher m = KNOWN.matcher(l);
-            if (!m.lookingAt()) {
-                section = false;  // another list's heading, or the dump's end
-                continue;
-            }
-            found.put(address(m.group(2)), m.group(3).trim());
-        }
-        return found;
-    }
-
-    /** One spelling for an address, so the two dumps' upper and lower case don't matter. */
-    private static String address(String address) {
-        return address.toUpperCase(Locale.ROOT);
+        String found = Core.remoteMic(out == null ? "" : out);
+        if (found == null) return null;
+        return new State(found.isEmpty() ? null : found);
     }
 }

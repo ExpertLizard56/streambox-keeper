@@ -5,7 +5,8 @@ import java.util.Map;
 import java.util.TreeSet;
 
 /**
- * The decision half of Keep my settings (KeepSettings does the reading and writing): plain Java, so it's unit tested.
+ * The decision half of Keep my settings (KeepSettings does the reading and writing); the deciding and reading are
+ * in the Rust core (core/src/keep.rs).
  *
  * The box's own values are what's kept; nothing is built in. Each check reads the firmware's fingerprint
  * (ro.build.fingerprint) and the watched settings:
@@ -60,37 +61,12 @@ final class KeptSettings {
      */
     static Decision decide(String rememberedFingerprint, Map<String, String> remembered, String fingerprint,
             Map<String, String> now) {
-        if (fingerprint == null || fingerprint.isEmpty()) return null;
+        String d = Core.keepDecide(rememberedFingerprint, Core.records(remembered), fingerprint, Core.records(now));
+        if (d == null) return null;
         Map<String, String> remember = new LinkedHashMap<>();
         Map<String, String> putBack = new LinkedHashMap<>();
-        boolean firmwareChanged = rememberedFingerprint != null && !rememberedFingerprint.equals(fingerprint);
-        for (String key : ALL) {
-            String was = remembered.get(key);
-            String is = now.get(key);
-            if (is == null) {
-                if (was != null) remember.put(key, was);  // unreadable now: keep what we knew, write nothing
-                continue;
-            }
-            if (APPS_OFF.equals(key)) {
-                TreeSet<String> back = set(was);
-                back.removeAll(set(is));
-                if (firmwareChanged && !back.isEmpty()) {
-                    putBack.put(key, join(back));
-                    // Until KeepSettings knows which went off again (an uninstalled one can't), keep them all.
-                    TreeSet<String> all = set(is);
-                    all.addAll(back);
-                    remember.put(key, join(all));
-                } else {
-                    remember.put(key, is);
-                }
-                continue;
-            }
-            if (firmwareChanged && was != null && !was.equals(is)) {
-                putBack.put(key, was);
-                remember.put(key, was);
-            } else {
-                remember.put(key, is);
-            }
+        for (String[] r : Core.records(d)) {
+            if (r.length == 3) ("p".equals(r[0]) ? putBack : remember).put(r[1], r[2]);
         }
         return new Decision(remember, putBack, fingerprint);
     }
@@ -111,11 +87,7 @@ final class KeptSettings {
 
     /** "on" when the accessibility list has this app's own service in it, else "off"; null when the list wasn't read. */
     static String helperState(String services, String pkg) {
-        if (services == null) return null;
-        for (String s : services.split(":")) {
-            if (s.trim().startsWith(pkg + "/")) return "on";
-        }
-        return "off";
+        return services == null ? null : Core.keepHelperState(services, pkg);
     }
 
     /**
@@ -123,23 +95,7 @@ final class KeptSettings {
      * it was, in its place.
      */
     static String withHelper(String services, String pkg, String service, boolean on) {
-        StringBuilder out = new StringBuilder();
-        boolean had = false;
-        for (String s : (services == null ? "" : services).split(":")) {
-            String t = s.trim();
-            if (t.isEmpty() || "null".equals(t)) continue;
-            if (t.startsWith(pkg + "/")) {
-                if (!on || had) continue;
-                had = true;
-            }
-            if (out.length() > 0) out.append(':');
-            out.append(t);
-        }
-        if (on && !had) {
-            if (out.length() > 0) out.append(':');
-            out.append(service);
-        }
-        return out.toString();
+        return Core.keepWithHelper(services == null ? "" : services, pkg, service, on);
     }
 
     /**
@@ -148,27 +104,10 @@ final class KeptSettings {
      * failed) is left out, so it's never written back blank.
      */
     static Map<String, String> parse(String out, String pkg) {
-        Map<String, String> raw = new LinkedHashMap<>();
-        for (String line : (out == null ? "" : out).split("\n")) {
-            int eq = line.indexOf('=');
-            if (eq > 0) raw.put(line.substring(0, eq).trim(), line.substring(eq + 1).trim());
-        }
         Map<String, String> found = new LinkedHashMap<>();
-        put(found, "fp", raw.get("fp"));
-        put(found, FRAME_RATE, raw.get("frame"));
-        put(found, HDR, raw.get("hdr"));
-        put(found, SCREENSAVER, raw.get("saver"));
-        String home = raw.get("home");
-        // No Home chosen yet (the system's chooser), or no component at all: nothing to keep.
-        if (home != null && home.contains("/") && !home.contains("ResolverActivity") && !home.contains(" ")) {
-            found.put(HOME, home);
+        for (String[] r : Core.records(Core.keepParse(out == null ? "" : out, pkg))) {
+            if (r.length == 2) found.put(r[0], r[1]);
         }
-        // An empty list reads as "null": that's a real answer (no services on), unlike a line that's missing.
-        String a11y = raw.get("a11y");
-        if (a11y != null) found.put(REMOTE_HELPER, helperState("null".equals(a11y) ? "" : a11y, pkg));
-        // An empty "off=" is a real answer (none turned off); no line at all means the app list wasn't read.
-        String off = raw.get("off");
-        if (off != null) found.put(APPS_OFF, join(set(off)));
         return found;
     }
 
@@ -179,9 +118,6 @@ final class KeptSettings {
         return n == 0 ? "none" : n + (n == 1 ? " app" : " apps");
     }
 
-    private static void put(Map<String, String> found, String key, String value) {
-        if (value != null && !value.isEmpty() && !"null".equals(value)) found.put(key, value);
-    }
 
     /** The setting's name in words, for the screen. */
     static String label(String key) {

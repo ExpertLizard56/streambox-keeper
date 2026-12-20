@@ -1,10 +1,8 @@
 package io.github.expertlizard56.streamingboxkeeper;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
- * The decision half of Back on Wi-Fi after a drop (Check does the work): plain Java, so it's unit tested.
+ * The decision half of Back on Wi-Fi after a drop (Check does the work); the steps and the drop log are in the Rust
+ * core (core/src/drops.rs), the Outage stays here.
  *
  * While the box is offline, every 5-minute check first asks for a Wi-Fi scan (a minute). If that doesn't bring it
  * back, it steps up, only on a box whose network is Wi-Fi (last online on a wlan interface; one last online on
@@ -21,16 +19,8 @@ final class WifiDrops {
     enum Step { SCAN, WIFI_OFF_ON, RESTART }
 
     static final long MINUTE_MS = 60 * 1000L;
-    static final long HOUR_MS = 60 * MINUTE_MS;
-    /** "About 10 minutes": two failed rounds, with a little room for a late alarm. */
-    static final long WIFI_OFF_ON_AFTER_MS = 9 * MINUTE_MS;
-    static final long WIFI_OFF_ON_EVERY_MS = 30 * MINUTE_MS;
-    static final long RESTART_AFTER_MS = 29 * MINUTE_MS;
-    static final long RESTART_GAP_MS = 6 * HOUR_MS;
-    static final long WEEK_MS = 7 * 24 * HOUR_MS;
     /** A box that's online within this long of booting was starting up, not dropped. */
     static final long START_UP_MS = 3 * MINUTE_MS;
-    static final long CHECK_EVERY_MS = 5 * MINUTE_MS;
 
     /** What fixed a drop, in words. */
     static final String BY_SCAN = "scan";
@@ -87,8 +77,7 @@ final class WifiDrops {
      * app in the background 10 s after a broadcast) is then still seen in time to tell a start-up from a drop.
      */
     static long nextCheck(long elapsed) {
-        long last = START_UP_MS - 15_000;
-        return elapsed < last ? Math.min(last, elapsed + CHECK_EVERY_MS) : elapsed + CHECK_EVERY_MS;
+        return Core.dropsNextCheck(elapsed);
     }
 
     /**
@@ -104,68 +93,28 @@ final class WifiDrops {
      */
     static Step next(long offlineMs, long wifiOffOnAtMs, boolean restarted, long lastRestartAt, String lastNetwork,
                      long now, boolean mayRestart) {
-        if (!"wlan".equals(lastNetwork)) return Step.SCAN;
-        // A clock that went back (no network time after a restart) counts as a recent restart, never as a long-ago one.
-        boolean restartedLately = lastRestartAt > 0 && (now < lastRestartAt || now - lastRestartAt < RESTART_GAP_MS);
-        if (offlineMs >= RESTART_AFTER_MS && mayRestart && !restarted && !restartedLately) return Step.RESTART;
-        if (offlineMs >= WIFI_OFF_ON_AFTER_MS
-                && (wifiOffOnAtMs == 0 || offlineMs - wifiOffOnAtMs >= WIFI_OFF_ON_EVERY_MS)) {
-            return Step.WIFI_OFF_ON;
-        }
-        return Step.SCAN;
+        return Step.values()[Core.dropsNext(offlineMs, wifiOffOnAtMs, restarted, lastRestartAt,
+                lastNetwork == null ? "" : lastNetwork, now, mayRestart)];
     }
 
     /** The drop log ("ended:lasted" in ms, comma-separated) with this one added and those over a week old dropped. */
     static String add(String log, long endedAt, long lastedMs) {
-        List<long[]> drops = parse(log, endedAt);
-        drops.add(new long[] {endedAt, Math.max(0, lastedMs)});
-        StringBuilder out = new StringBuilder();
-        for (long[] d : drops) {
-            if (out.length() > 0) out.append(',');
-            out.append(d[0]).append(':').append(d[1]);
-        }
-        return out.toString();
+        return Core.dropsAdd(log == null ? "" : log, endedAt, lastedMs);
     }
 
     /** "2 drops this week, longest 40 min"; empty when there was none in the last 7 days. */
     static String week(String log, long now) {
-        List<long[]> drops = parse(log, now);
-        if (drops.isEmpty()) return "";
-        long longest = 0;
-        for (long[] d : drops) longest = Math.max(longest, d[1]);
-        return drops.size() + (drops.size() == 1 ? " drop" : " drops") + " this week, longest " + duration(longest);
+        return Core.dropsWeek(log == null ? "" : log, now);
     }
 
     /** The Wi-Fi rejoin line: "Back after 12 min (Wi-Fi off and on); 2 drops this week, longest 40 min". */
     static String words(long lastedMs, String fixedBy, String log, long now) {
-        String week = week(log, now);
-        return "Back after " + duration(lastedMs) + " (" + fixedBy + ")" + (week.isEmpty() ? "" : "; " + week);
+        return Core.dropsWords(lastedMs, fixedBy, log == null ? "" : log, now);
     }
 
     /** "40 s", "12 min", "2 h 5 min". */
     static String duration(long ms) {
-        long seconds = Math.max(0, ms) / 1000;
-        if (seconds < 60) return seconds + " s";
-        long minutes = seconds / 60;
-        if (minutes < 60) return minutes + " min";
-        return minutes / 60 + " h" + (minutes % 60 == 0 ? "" : " " + minutes % 60 + " min");
+        return Core.dropsDuration(ms);
     }
 
-    /** The drops that ended in the 7 days before now; unreadable entries are skipped. */
-    private static List<long[]> parse(String log, long now) {
-        List<long[]> out = new ArrayList<>();
-        if (log == null || log.isEmpty()) return out;
-        for (String entry : log.split(",")) {
-            String[] parts = entry.split(":");
-            if (parts.length != 2) continue;
-            try {
-                long ended = Long.parseLong(parts[0].trim());
-                long lasted = Long.parseLong(parts[1].trim());
-                if (ended <= now && now - ended < WEEK_MS) out.add(new long[] {ended, lasted});
-            } catch (NumberFormatException e) {
-                // skipped
-            }
-        }
-        return out;
-    }
 }

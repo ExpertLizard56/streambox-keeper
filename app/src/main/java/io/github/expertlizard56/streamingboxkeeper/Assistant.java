@@ -85,21 +85,9 @@ final class Assistant {
      * lines the package commands printed, which are ignored.
      */
     static State parse(String out) {
-        boolean installed = false;
-        boolean disabled = false;
-        boolean tts = false;
-        String voice = null;
-        for (String line : (out == null ? "" : out).split("\n")) {
-            String l = line.trim();
-            if (l.startsWith("installed=")) installed |= l.length() > "installed=".length();
-            else if (l.startsWith("disabled=")) disabled |= l.length() > "disabled=".length();
-            else if (l.startsWith("tts=")) tts |= l.length() > "tts=".length();
-            else if (l.startsWith("voice=")) {
-                String v = l.substring("voice=".length()).trim();
-                voice = v.isEmpty() || "null".equals(v) ? null : v;
-            }
-        }
-        return new State(installed, disabled, tts, voice);
+        String[] f = Core.assistant(out == null ? "" : out).trim().split("\t", -1);
+        String voice = f.length > 3 && !f[3].isEmpty() ? f[3] : null;
+        return new State("1".equals(f[0]), f.length > 1 && "1".equals(f[1]), f.length > 2 && "1".equals(f[2]), voice);
     }
 
     /**

@@ -243,23 +243,13 @@ final class AppSources {
 
     /** The release's .apk for this box: one named for its processor type, else a universal one, else the only one. */
     static JSONObject apkFor(JSONArray assets) throws Exception {
-        List<JSONObject> apks = new ArrayList<>();
+        StringBuilder names = new StringBuilder();
         for (int i = 0; i < assets.length(); i++) {
-            JSONObject asset = assets.getJSONObject(i);
-            if (asset.getString("name").toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) apks.add(asset);
+            if (i > 0) names.append('\n');
+            names.append(assets.getJSONObject(i).getString("name").replace('\n', ' '));
         }
-        for (String abi : android.os.Build.SUPPORTED_ABIS) {
-            for (JSONObject apk : apks) if (apk.getString("name").contains(abi)) return apk;
-        }
-        for (JSONObject apk : apks) if (apk.getString("name").toLowerCase(java.util.Locale.ROOT).contains("universal")) return apk;
-        String[] others = {"arm64", "armeabi", "x86", "mips"};
-        List<JSONObject> plain = new ArrayList<>();
-        for (JSONObject apk : apks) {
-            boolean forAnother = false;
-            for (String other : others) forAnother |= apk.getString("name").contains(other);
-            if (!forAnother) plain.add(apk);
-        }
-        return plain.size() >= 1 ? plain.get(0) : null;
+        int i = Core.apkFor(names.toString(), String.join("\n", android.os.Build.SUPPORTED_ABIS));
+        return i < 0 ? null : assets.getJSONObject(i);
     }
 
     /**
@@ -309,14 +299,7 @@ final class AppSources {
 
     /** Whether IN_USE's output shows the app on screen (only counted awake) or playing sound. */
     static boolean inUse(String report, String pkg, int uid, boolean asleep) {
-        for (String line : report.split("\n")) {
-            if (line.contains("ResumedActivity")) {
-                if (!asleep && line.contains(" " + pkg + "/")) return true;
-            } else if (uid >= 0 && line.contains("state:started") && line.contains("u/pid:" + uid + "/")) {
-                return true;
-            }
-        }
-        return false;
+        return Core.inUse(report, pkg, uid, asleep);
     }
 
     private static int uid(Context context, String pkg) {

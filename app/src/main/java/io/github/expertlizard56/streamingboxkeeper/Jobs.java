@@ -12,8 +12,6 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Calendar;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.json.JSONObject;
 
 /**
@@ -168,24 +166,9 @@ final class Jobs {
 
     /** Compares the first run of numbers in each, like 31.0 vs v30.5: negative, zero or positive. */
     static int compare(String a, String b) {
-        int[] x = numbers(a);
-        int[] y = numbers(b);
-        for (int i = 0; i < Math.max(x.length, y.length); i++) {
-            int p = i < x.length ? x[i] : 0;
-            int q = i < y.length ? y[i] : 0;
-            if (p != q) return Integer.compare(p, q);
-        }
-        return 0;
+        return Core.compare(a == null ? "" : a, b == null ? "" : b);
     }
 
-    private static int[] numbers(String text) {
-        Matcher m = Pattern.compile("\\d+(\\.\\d+)*").matcher(text == null ? "" : text);
-        if (!m.find()) return new int[0];
-        String[] parts = m.group().split("\\.");
-        int[] out = new int[parts.length];
-        for (int i = 0; i < parts.length; i++) out[i] = Integer.parseInt(parts[i]);
-        return out;
-    }
 
     // --- cleanup and restart ---
 

@@ -2,9 +2,6 @@ package io.github.expertlizard56.streamingboxkeeper;
 
 import android.content.Context;
 import android.view.KeyEvent;
-import dadb.AdbKeyPair;
-import dadb.AdbStream;
-import dadb.Dadb;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,8 +9,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import okio.BufferedSink;
-import okio.BufferedSource;
 
 /**
  * An Amazon Fire TV smart TV, through its network debugging (ADB on port 5555). The first connection asks on the TV
@@ -49,14 +44,18 @@ final class FireTv implements Tv {
             + " echo P || break; done; pkill -P $$ logcat; }";
     private static final Pattern HDMI_STATE = Pattern.compile("HDMIInputService/(HW[0-9]+): info: .*?; state: ([0-9])");
 
+    /** How long opening a connection, a stream or a one-off command may take. */
+    private static final int OPEN_MS = 15_000;
     private final String host;
     private final String boxInput;
-    private final File keyDir;
+    private final String keyDir;
     private final ExecutorService sender = Executors.newSingleThreadExecutor();
-    private volatile Dadb adb;
-    private volatile BufferedSink keys;
-    /** FireKeys' stdin while it runs on the TV: one Android key code a line. Null while it isn't running. */
-    private volatile BufferedSink fastKeys;
+    /** The ADB streams (Core handles, 0 when not open): the watch loop's, a shell keys are typed into, FireKeys'. */
+    private volatile long watching;
+    private volatile long keys;
+    /** FireKeys' stdin while it runs on the TV: one Android key code a line. 0 while it isn't running. */
+    private volatile long fastKeys;
+    private volatile boolean connected;
     private static final String FAST_KEYS_ON_TV = "/data/local/tmp/boxkeeper-keys.dex";
     private final File fastKeysHere;
     private volatile String keyDevice;
@@ -71,8 +70,8 @@ final class FireTv implements Tv {
     FireTv(Context context, TvConfig config) {
         host = config.address;
         boxInput = config.input;
-        keyDir = context.getFilesDir();
-        fastKeysHere = new File(keyDir, "firekeys.dex");
+        keyDir = SelfAdb.keyDir(context);
+        fastKeysHere = new File(context.getFilesDir(), "firekeys.dex");
         try (java.io.InputStream in = context.getAssets().open("firekeys.dex");
                 java.io.FileOutputStream out = new java.io.FileOutputStream(fastKeysHere)) {
             Streams.copy(in, out);
@@ -93,9 +92,9 @@ final class FireTv implements Tv {
             try {
                 heard = System.currentTimeMillis();
                 connect();
-                AdbStream stream = adb.open("shell:" + WATCH);
-                BufferedSource out = stream.getSource();
-                for (String line; (line = out.readUtf8Line()) != null; ) {
+                long stream = Core.adbOpen(keyDir, host, 5555, "shell:" + WATCH, OPEN_MS);
+                watching = stream;
+                for (String line; (line = Core.adbReadLine(stream)) != null; ) {
                     heard = System.currentTimeMillis();
                     answered = heard;
                     if (line.startsWith("S|")) state = line;
@@ -113,8 +112,7 @@ final class FireTv implements Tv {
 
     /**
      * A read on a connection that died without closing never returns. After 15 seconds without a word from the TV, the
-     * connection is closed and watch() interrupted (closing alone can leave it waiting on the echo thread's read), and
-     * watch() connects again.
+     * streams are closed (which ends the read) and watch() connects again.
      */
     private void watchdog() {
         while (!closed) {
@@ -123,71 +121,46 @@ final class FireTv implements Tv {
             } catch (InterruptedException e) {
                 return;
             }
-            Dadb current = adb;
-            if (current != null && System.currentTimeMillis() - heard > 15000) {
-                state = null;
-                try {
-                    current.close();
-                } catch (Exception ignored) {
-                }
+            if (connected && System.currentTimeMillis() - heard > 15000) {
+                disconnect();
                 watcher.interrupt();
             }
         }
     }
 
     private synchronized void connect() throws Exception {
-        File priv = new File(keyDir, "adbkey");
-        File pub = new File(keyDir, "adbkey.pub");
-        if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub);
-        adb = Dadb.create(host, 5555, AdbKeyPair.read(priv, pub));
         keyDevice = run("for d in /dev/input/event*; do getevent -p $d 2>/dev/null | grep -q amzkeyboard && echo $d; done")
                 .trim();
-        AdbStream shell = adb.open("shell:");
-        keys = shell.getSink();
-        BufferedSource echo = shell.getSource();
-        Thread drain = new Thread(() -> {
-            try {
-                while (echo.read(new okio.Buffer(), 8192) != -1) { }
-            } catch (Exception ignored) {
-            }
-        }, "fire-tv-echo");
-        drain.setDaemon(true);
-        drain.start();
+        keys = Core.adbOpen(keyDir, host, 5555, "shell:", OPEN_MS);
+        connected = true;
         startFastKeys();
     }
 
     /** Copies FireKeys to the TV and starts it; if that fails, inputs switch the slower way. */
     private void startFastKeys() {
+        long stream = 0;
         try {
-            adb.push(fastKeysHere, FAST_KEYS_ON_TV, 0644, fastKeysHere.lastModified());
-            AdbStream stream = adb.open("shell:CLASSPATH=" + FAST_KEYS_ON_TV + " exec app_process / FireKeys");
-            BufferedSource out = stream.getSource();
-            String first = out.readUtf8Line();
-            if (!"ready".equals(first)) return;
-            fastKeys = stream.getSink();
-            Thread drain = new Thread(() -> {
-                try {
-                    while (out.read(new okio.Buffer(), 8192) != -1) { }
-                } catch (Exception ignored) {
-                }
-                fastKeys = null;
-            }, "fire-tv-keys");
-            drain.setDaemon(true);
-            drain.start();
-        } catch (Exception e) {
-            fastKeys = null;
+            Core.adbPush(keyDir, host, 5555, fastKeysHere.getPath(), FAST_KEYS_ON_TV, 0644, OPEN_MS);
+            stream = Core.adbOpen(keyDir, host, 5555,
+                    "shell:CLASSPATH=" + FAST_KEYS_ON_TV + " exec app_process / FireKeys", OPEN_MS);
+            if ("ready".equals(Core.adbReadLine(stream))) {
+                fastKeys = stream;
+                return;
+            }
+        } catch (Exception ignored) {
         }
+        if (stream != 0) Core.adbClose(stream);
     }
 
     private synchronized void disconnect() {
         state = null;
-        keys = null;
-        fastKeys = null;
-        try {
-            if (adb != null) adb.close();
-        } catch (Exception ignored) {
+        connected = false;
+        for (long stream : new long[] {watching, keys, fastKeys}) {
+            if (stream != 0) Core.adbClose(stream);
         }
-        adb = null;
+        watching = 0;
+        keys = 0;
+        fastKeys = 0;
     }
 
     @Override
@@ -204,9 +177,7 @@ final class FireTv implements Tv {
 
     /** A one-off command's output. */
     private String run(String command) throws Exception {
-        try (AdbStream stream = adb.open("shell:" + command)) {
-            return stream.getSource().readUtf8();
-        }
+        return Core.adbShell(keyDir, host, 5555, command, OPEN_MS);
     }
 
     /** Awake or Dreaming (its screensaver) is on; Asleep or Dozing is standby. */
@@ -270,11 +241,10 @@ final class FireTv implements Tv {
 
     private void type(String line) {
         sender.execute(() -> {
-            BufferedSink sink = keys;
-            if (sink == null) return;
+            long k = keys;
+            if (k == 0) return;
             try {
-                sink.writeUtf8(line + "\n");
-                sink.flush();
+                Core.adbWrite(k, line + "\n");
             } catch (Exception ignored) {
             }
         });
@@ -284,7 +254,7 @@ final class FireTv implements Tv {
     public List<String[]> inputs() {
         List<String[]> items = new ArrayList<>();
         try {
-            if (adb != null) {
+            if (connected) {
                 // Connected HDMI inputs (state 0), in port order; the box's always.
                 Matcher m = HDMI_STATE.matcher(run("dumpsys tv_input | grep HDMIInputService/HW"));
                 List<String> hw = new ArrayList<>();
@@ -321,21 +291,19 @@ final class FireTv implements Tv {
         // KEYCODE_TV_INPUT_HDMI_1 is 243.
         int code = 242 + port(hw);
         sender.execute(() -> {
-            BufferedSink fast = fastKeys;
+            long fast = fastKeys;
             try {
-                if (fast != null) {
-                    fast.writeUtf8(code + "\n");
-                    fast.flush();
+                if (fast != 0) {
+                    Core.adbWrite(fast, code + "\n");
                     return;
                 }
             } catch (Exception e) {
-                fastKeys = null;
+                fastKeys = 0;
             }
-            BufferedSink sink = keys;
-            if (sink == null) return;
+            long k = keys;
+            if (k == 0) return;
             try {
-                sink.writeUtf8("input keyevent " + code + "\n");
-                sink.flush();
+                Core.adbWrite(k, "input keyevent " + code + "\n");
             } catch (Exception ignored) {
             }
         });

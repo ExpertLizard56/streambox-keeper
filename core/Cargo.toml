@@ -1,0 +1,27 @@
+[package]
+name = "keeper-core"
+version = "0.1.0"
+edition = "2024"
+description = "StreamBox Keeper's core: the box's own ADB and the app's decisions, called from Java"
+license = "MIT"
+publish = false
+
+[lib]
+name = "keeper_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+base64 = "0.22"
+rand = "0.8"
+rsa = { version = "0.9", default-features = false, features = ["std", "u64_digit"] }
+sha1 = { version = "0.10", default-features = false, features = ["oid"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", default-features = false }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

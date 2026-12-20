@@ -5,6 +5,7 @@ plugins {
 android {
     namespace 'io.github.expertlizard56.streamingboxkeeper'
     compileSdk 34
+    ndkVersion rustNdk
 
     defaultConfig {
         applicationId 'io.github.expertlizard56.streamingboxkeeper'
@@ -12,8 +13,8 @@ android {
         minSdk 28
         targetSdk 34
         // Set by hand for each release; the update check compares it with the newest GitHub release.
-        versionCode 12
-        versionName '0.1.11'
+        versionCode 13
+        versionName '0.1.12'
     }
 
     signingConfigs {
@@ -50,16 +51,52 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    // The unit tests (app/src/test) are plain Java, run by the commit hook: no Android is started for them.
-}
-
-dependencies {
-    // ADB client: the box's own ADB (SelfAdb) and the Fire TV connection.
-    implementation('dev.mobile:dadb:1.2.7') {
-        // Its published dependencies wrongly include its test tools.
-        exclude group: 'org.junit.platform'
-        exclude group: 'org.junit.jupiter'
-        exclude group: 'junit'
+    // Compressed in the APK (a smaller download for each update); Android unpacks it at install.
+    packaging {
+        jniLibs.useLegacyPackaging = true
     }
 
+    // The Rust core's library, built by the rust-<abi> tasks below.
+    sourceSets.main.jniLibs.srcDirs += layout.buildDirectory.dir('rust').get().asFile
 }
+
+// The Rust core (core/, libkeeper_core.so), built with the NDK's own compilers. A release carries the two ARM
+// builds (every streaming box); emulators take -Pabis=x86 or -Pabis=x86_64.
+def processors = [
+    'armeabi-v7a': ['armv7-linux-androideabi', 'armv7a-linux-androideabi'],
+    'arm64-v8a'  : ['aarch64-linux-android', 'aarch64-linux-android'],
+    'x86'        : ['i686-linux-android', 'i686-linux-android'],
+    'x86_64'     : ['x86_64-linux-android', 'x86_64-linux-android'],
+]
+def wantedAbis = project.findProperty('abis')?.split(',')?.toList() ?: ['armeabi-v7a', 'arm64-v8a']
+def rustLibs = layout.buildDirectory.dir('rust').get().asFile
+def rustTarget = "${System.getProperty('user.home')}/.cargo-target/keeper-core"
+def rustBuilds = wantedAbis.collect { abi ->
+    def (target, compiler) = processors[abi]
+    tasks.register("rust-$abi", Exec) {
+        def ndk = android.ndkDirectory.path
+        def host = org.gradle.internal.os.OperatingSystem.current().windows ? 'windows-x86_64'
+                : org.gradle.internal.os.OperatingSystem.current().macOsX ? 'darwin-x86_64' : 'linux-x86_64'
+        def bin = "$ndk/toolchains/llvm/prebuilt/$host/bin"
+        def cc = "$bin/${compiler}28-clang" + (host == 'windows-x86_64' ? '.cmd' : '')
+        def name = target.replace('-', '_')
+        workingDir rootProject.file('core')
+        environment 'CARGO_TARGET_DIR', rustTarget
+        environment 'ANDROID_NDK_HOME', ndk
+        environment "CARGO_TARGET_${name.toUpperCase()}_LINKER", cc
+        environment "CC_$name", cc
+        environment "AR_$name", "$bin/llvm-ar" + (host == 'windows-x86_64' ? '.exe' : '')
+        commandLine 'cargo', 'build', '--release', '--lib', '--target', target
+        doLast {
+            project.sync {
+                from "$rustTarget/$target/release/libkeeper_core.so"
+                into new File(rustLibs, abi)
+            }
+        }
+    }
+}
+// A processor left out of this build mustn't keep an old copy of the library.
+def rustClean = tasks.register('rustClean') {
+    doLast { processors.keySet().findAll { !(it in wantedAbis) }.each { new File(rustLibs, it).deleteDir() } }
+}
+tasks.named('preBuild') { dependsOn(rustBuilds, rustClean) }

@@ -43,18 +43,12 @@ final class RemoteSetup {
     }
 
     static RemoteSetup parse(String dump) {
-        String power = null;
-        String volume = null;
-        String input = null;
-        String star = null;
-        for (String line : dump.split("\n")) {
-            String l = line.trim();
-            if (l.startsWith("Power: ")) power = l.substring(7).trim();
-            else if (l.startsWith("Volume: ")) volume = l.substring(8).trim();
-            else if (l.startsWith("Input: ")) input = l.substring(7).trim();
-            else if (l.startsWith("Magic: ")) star = l.substring(7).trim();
-        }
-        return power == null && volume == null ? null : new RemoteSetup(power, volume, input, star);
+        String found = Core.remoteSetup(dump == null ? "" : dump);
+        if (found == null) return null;
+        String[] f = found.split("\t", -1);
+        String[] v = new String[4];
+        for (int i = 0; i < 4 && i < f.length; i++) v[i] = f[i].startsWith("=") ? f[i].substring(1) : null;
+        return new RemoteSetup(v[0], v[1], v[2], v[3]);
     }
 
     static boolean isSet(String mode) {

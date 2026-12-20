@@ -59,7 +59,8 @@ GitHub (to check for updates, and only if app updates are on). See [PRIVACY.md](
 
 ## Building it yourself
 
-JDK 17 and the Android SDK (platform 34): `./gradlew :app:assembleRelease`. Without a `keystore.properties` the
+JDK 17, the Android SDK (platform 34) with the NDK named in gradle.properties, and Rust with the Android targets
+(`rustup target add aarch64-linux-android armv7-linux-androideabi`): `./gradlew :app:assembleRelease`. Without a `keystore.properties` the
 build is signed with your debug key, which installs fine but can't update a copy installed from Releases (Android
 only updates an app signed with the same key).
 
