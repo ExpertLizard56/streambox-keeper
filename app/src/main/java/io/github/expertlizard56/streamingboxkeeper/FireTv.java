@@ -250,6 +250,17 @@ final class FireTv implements Tv {
         });
     }
 
+    /** KEYCODE_WAKEUP and KEYCODE_SLEEP: they set the power, never toggle it. */
+    @Override
+    public void power(boolean on) {
+        type("input keyevent " + (on ? 224 : 223));
+    }
+
+    @Override
+    public void volume(String which) {
+        type("input keyevent " + ("up".equals(which) ? 24 : "down".equals(which) ? 25 : 164));
+    }
+
     @Override
     public List<String[]> inputs() {
         List<String[]> items = new ArrayList<>();

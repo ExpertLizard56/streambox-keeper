@@ -24,6 +24,10 @@
         <intent>
             <action android:name="com.google.android.tv.IR_WIZARD" />
         </intent>
+        <!-- Apps that want to hear when the TV changes (TvState). -->
+        <intent>
+            <action android:name="io.github.expertlizard56.streamingboxkeeper.TV_CHANGED" />
+        </intent>
     </queries>
 
     <uses-feature android:name="android.software.leanback" android:required="false" />

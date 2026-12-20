@@ -13,8 +13,8 @@ android {
         minSdk 28
         targetSdk 34
         // Set by hand for each release; the update check compares it with the newest GitHub release.
-        versionCode 13
-        versionName '0.1.12'
+        versionCode 14
+        versionName '0.1.13'
     }
 
     signingConfigs {

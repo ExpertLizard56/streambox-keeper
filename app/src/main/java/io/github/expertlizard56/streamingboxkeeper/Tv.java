@@ -35,6 +35,12 @@ interface Tv {
     /** Shows the input with this id (BOX, HOME or one from inputs()). Returns at once. */
     void switchTo(String id);
 
+    /** Turns the TV on (true) or to standby (false). Returns at once. */
+    void power(boolean on);
+
+    /** The TV's own volume: "up", "down" or "mute". Returns at once. */
+    void volume(String which);
+
     /** When the TV last answered (System.currentTimeMillis()), or 0 if it hasn't since this app started. */
     long lastAnswered();
 

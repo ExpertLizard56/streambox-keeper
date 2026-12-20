@@ -185,6 +185,22 @@ final class Roku implements Tv {
         SENDER.execute(() -> post(path));
     }
 
+    @Override
+    public void power(boolean on) {
+        SENDER.execute(() -> {
+            post("keypress/" + (on ? "PowerOn" : "PowerOff"));
+            synchronized (powerLock) {
+                lastPowerCheck = 0;
+            }
+        });
+    }
+
+    @Override
+    public void volume(String which) {
+        String key = "up".equals(which) ? "VolumeUp" : "down".equals(which) ? "VolumeDown" : "VolumeMute";
+        SENDER.execute(() -> post("keypress/" + key));
+    }
+
     private void post(String path) {
         try {
             HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();

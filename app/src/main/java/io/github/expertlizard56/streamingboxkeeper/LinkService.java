@@ -59,6 +59,7 @@ public class LinkService extends AccessibilityService {
     /** Switches to the TV now set up (TvConfig), after the setup screen or TvFinder saved one. */
     static void reload(Context context) {
         Tv old = tv;
+        TvState.forget();
         tv = Tv.create(context.getApplicationContext());
         if (old != null) old.close();
     }
@@ -137,6 +138,7 @@ public class LinkService extends AccessibilityService {
         if (Boolean.TRUE.equals(on) && Boolean.FALSE.equals(wasOn)) wokeAt = now;
         if (on != null) wasOn = on;
         String showing = tv.showing();
+        TvState.seen(getApplicationContext(), tv, on, showing);
         // The TV just came on to its own home screen: send it to the box, and again if the home screen takes over.
         if (now - wokeAt < WAKE_WINDOW_MS && Tv.HOME.equals(showing)) {
             switchToBox();

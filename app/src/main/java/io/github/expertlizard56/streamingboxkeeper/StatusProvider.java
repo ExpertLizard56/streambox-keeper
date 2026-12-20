@@ -20,6 +20,11 @@ import android.net.Uri;
  *   wifiDrops        Wi-Fi drops in the last 7 days ("2 drops this week, longest 40 min"); empty when none
  *   tvRemote         the TV remote in words (LinkService.describe)
  *   tvRemoteProblem  what's wrong with it, or empty
+ *   tvOn             1 or 0, or ? when the TV doesn't answer or the remote part isn't running (TvState)
+ *   tvShowing        what the TV shows: box, home, the input's id, or empty while it's off
+ *   tvShowingName    that input's name as the TV gives it ("This box" for the box)
+ *   tvChangedAt      when that last changed (milliseconds since 1970), 0 before the first look
+ * Each change of the TV rows is also sent as TvState.CHANGED to the apps that listen for it.
  */
 public class StatusProvider extends ContentProvider {
 
@@ -43,6 +48,10 @@ public class StatusProvider extends ContentProvider {
         rows.addRow(new Object[] {"tvRemote", LinkService.describe(context)});
         String problem = LinkService.problem(context);
         rows.addRow(new Object[] {"tvRemoteProblem", problem == null ? "" : problem});
+        rows.addRow(new Object[] {"tvOn", TvState.on});
+        rows.addRow(new Object[] {"tvShowing", TvState.showing});
+        rows.addRow(new Object[] {"tvShowingName", TvState.showingName});
+        rows.addRow(new Object[] {"tvChangedAt", String.valueOf(TvState.changedAt)});
         return rows;
     }
 
