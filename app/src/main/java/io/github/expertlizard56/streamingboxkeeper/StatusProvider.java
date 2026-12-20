@@ -24,6 +24,7 @@ import android.net.Uri;
  *   tvShowing        what the TV shows: box, home, the input's id, or empty while it's off
  *   tvShowingName    that input's name as the TV gives it ("This box" for the box)
  *   tvChangedAt      when that last changed (milliseconds since 1970), 0 before the first look
+ *   tvVolume         1 when volume buttons would be heard (a Roku, or the box's volume keys go to the TV over CEC), 0 not, empty before the first look
  * Each change of the TV rows is also sent as TvState.CHANGED to the apps that listen for it.
  */
 public class StatusProvider extends ContentProvider {
@@ -52,6 +53,7 @@ public class StatusProvider extends ContentProvider {
         rows.addRow(new Object[] {"tvShowing", TvState.showing});
         rows.addRow(new Object[] {"tvShowingName", TvState.showingName});
         rows.addRow(new Object[] {"tvChangedAt", String.valueOf(TvState.changedAt)});
+        rows.addRow(new Object[] {"tvVolume", TvState.volume});
         return rows;
     }
 

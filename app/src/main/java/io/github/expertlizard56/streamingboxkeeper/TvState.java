@@ -27,6 +27,13 @@ final class TvState {
     static volatile String showingName = "";
     /** When it last changed (System.currentTimeMillis()), 0 before the first reading. */
     static volatile long changedAt;
+    /**
+     * "1" when volume buttons would be heard: the TV takes volume itself (Roku) or the box's volume keys go to the TV
+     * over CEC, as the remote's do; "0" when not; empty before the first look. Looked at every 10 minutes.
+     */
+    static volatile String volume = "";
+    private static long volumeAt;
+    private static final long VOLUME_EVERY_MS = 10 * 60_000;
 
     private static String pending;
     private static long pendingSince;
@@ -67,7 +74,31 @@ final class TvState {
                 signal = true;
             }
         }
+        boolean lookVolume = false;
+        synchronized (TvState.class) {
+            if (volumeAt == 0 || now - volumeAt >= VOLUME_EVERY_MS) {
+                volumeAt = now;
+                lookVolume = true;
+            }
+        }
+        if (lookVolume) lookVolume(context, tv);
         if (signal) tell(context);
+    }
+
+    private static void lookVolume(Context context, Tv tv) {
+        if (tv instanceof Roku) {
+            volume = "1";
+            return;
+        }
+        Context app = context.getApplicationContext();
+        new Thread(() -> {
+            try {
+                String out = SelfAdb.shell(app, "cmd hdmi_control cec_setting get volume_control_enabled");
+                volume = out.trim().endsWith("1") ? "1" : "0";
+            } catch (Exception e) {
+                // Keep the last answer; the next look is in 10 minutes.
+            }
+        }, "tv-volume").start();
     }
 
     /** The input's name as the TV gives it; the TV is asked once per input it hasn't named yet. */
@@ -91,6 +122,8 @@ final class TvState {
 
     /** Forgets the inputs' names (another TV was set up). */
     static synchronized void forget() {
+        volume = "";
+        volumeAt = 0;
         names.clear();
         changedAt = 0;
     }
