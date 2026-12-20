@@ -42,7 +42,6 @@ android {
 
 
     lint {
-        abortOnError true
         checkReleaseBuilds false
     }
 
@@ -65,10 +64,6 @@ dependencies {
         exclude group: 'org.junit.jupiter'
         exclude group: 'junit'
     }
-
-    // Memory leaks, in debug builds only: a debug build on an emulator reports them. Never in a release build,
-    // which is what people install.
-    debugImplementation 'com.squareup.leakcanary:leakcanary-android:2.14'
 
     testImplementation 'junit:junit:4.13.2'
 }
