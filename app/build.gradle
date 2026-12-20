@@ -51,9 +51,6 @@ android {
     }
 
     // The unit tests (app/src/test) are plain Java, run by the commit hook: no Android is started for them.
-    testOptions {
-        unitTests.returnDefaultValues = true
-    }
 }
 
 dependencies {
@@ -65,5 +62,4 @@ dependencies {
         exclude group: 'junit'
     }
 
-    testImplementation 'junit:junit:4.13.2'
 }

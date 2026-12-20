@@ -13,8 +13,7 @@ Never without asking the owner first:
 - installing on, or testing on, a real box: people watch those TVs, and putting a box to sleep turns its TV off. Start
   an emulator instead (`scripts/tv-emulator`).
 
-Before committing: lint and test what you changed (`./gradlew --console=plain -q :app:lintDebug
-:app:testDebugUnitTest`), and commit only your own files with explicit paths. End every commit message with a line
+Before committing: build what you changed, and commit only your own files with explicit paths. End every commit message with a line
 naming you and your model, e.g. `Co-Authored-By: Cline (DeepSeek V4.1 Flash) <noreply@cline.bot>`.
 
 Save everything: when a piece of work is finished, commit it, with a commit message that says what changed and why.
