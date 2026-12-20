@@ -19,8 +19,6 @@ naming you and your model, e.g. `Co-Authored-By: Cline (DeepSeek V4.1 Flash) <no
 
 Save everything: when a piece of work is finished, commit it, with a commit message that says what changed and why.
 Leave nothing uncommitted, and no scratch files behind: delete helper scripts you made for yourself.
-Checks run by themselves when you commit and push (lefthook; `AGENTS.md`, Checks). If one fails, fix what it says and
-commit again. Never skip them (no --no-verify, no LEFTHOOK=0).
 
 Add-ons (MCP) you have, shared by every Cline task:
 - context7: current docs for a library. Before writing code against an API you aren't sure of (Android

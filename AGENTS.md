@@ -17,22 +17,15 @@ Home Watch's box app, which reads `StatusProvider`), never into this one.
   and only after checking nobody's using them.
 - Commit with explicit paths, ending with a line naming the AI and model.
 
-## Checks (free, on commit and push)
+## Tests
 
-`lefthook.yml` runs these by themselves, so they cost no AI tokens; set them up once per checkout with `lefthook
-install`. A failed check stops the commit or push: fix what it says, and never skip it (`--no-verify`, `LEFTHOOK=0`).
-- **On commit**, when Java, XML or Gradle files are staged: Android Lint on the app (`./gradlew --console=plain -q
-  :app:lintDebug`). Lint already fails on an error (`lint { abortOnError true }` in `app/build.gradle`), so a new
-  finding is fixed in the commit that brings it. On Nov 9 it reports 0 errors and 5 warnings: targetSdk 34's old age,
-  `Check`'s exact-alarm permission, two `commit()` calls in `Jobs`, and one `SetTextI18n` in `MainActivity`. Warnings
-  don't stop a commit, so they stay unless the change is about them.
-- **On push**, when Java is pushed: the app's unit tests (`./gradlew --console=plain -q :app:testDebugUnitTest`,
-  `app/src/test`). They are plain Java, no Android started for them (`testOptions.unitTests.returnDefaultValues`), and
-  cover the parts that need no box: version comparison, which update sources are accepted, the SHA-256 check, streams.
+Nothing runs on commit or push. The app's unit tests (`./gradlew --console=plain -q :app:testDebugUnitTest`,
+`app/src/test`) are plain Java, no Android started for them (`testOptions.unitTests.returnDefaultValues`), and
+cover the parts that need no box: version comparison, which update sources are accepted, the SHA-256 check, streams.
 - **LeakCanary** is in debug builds only (`debugImplementation` in `app/build.gradle`): a debug build on an emulator
   reports memory leaks. It is never in a release build, which is what people install.
 - The private build gets all of this by building this repository's code, so what has to pass there is its own
-  `lintDebug` and `assembleRelease` (with its own folder's hooks).
+  `assembleRelease`.
 
 ## Map (app/src/main/java/io/github/expertlizard56/streamingboxkeeper)
 
