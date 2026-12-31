@@ -2,34 +2,31 @@ package io.github.expertlizard56.streamingboxkeeper;
 
 import android.content.Context;
 import java.io.File;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
  * Magisk modules, on a box that already has Magisk: what's on the box, and installing or updating the ones on LISTED
- * from their makers' GitHub releases. The newest version is looked up each time the page opens, so a new one needs no
+ * and the ones the person added (ModuleSources) from their makers' GitHub releases. The newest version is looked up each time the page opens, so a new one needs no
  * StreamBox Keeper update. A module runs as root, so nothing here is automatic: ModulesActivity installs one only when
- * the person presses it, and only the file GitHub lists, by its SHA-256. The modules themselves refuse a system they
- * don't know.
+ * the person presses it, and only the file GitHub lists, by its SHA-256. The listed modules themselves refuse a system
+ * they don't know.
  */
 final class Modules {
 
-    /** A module this page can install, for this box model. */
+    /** A module this page can install: a ready-made one for this box model, or one the person added. */
     static final class Listed {
         final String id;
         final String title;
         final String about;
         final String repo;
-        /** The release file's name up to its version. */
+        /** The release file's name up to its version; for an added one its ModuleSources.shape. */
         final String file;
+        /** The box model it's for; null for one the person added. */
         final String device;
         /** Only an update, for a box whose module has this name (its other variants share the id), or null. */
         final String updates;
@@ -43,6 +40,10 @@ final class Modules {
             this.device = device;
             this.updates = updates;
         }
+
+        boolean added() {
+            return device == null;
+        }
     }
 
     /** A module's newest release on GitHub. */
@@ -50,6 +51,11 @@ final class Modules {
         String version;
         String url;
         String sha256;
+        /** Only for an added module, from the file itself: which module, its versionCode, and ModuleSources.mark. */
+        String id;
+        String name;
+        long code = -1;
+        String mark;
     }
 
     /** The Onn 4K Pro (2026). */
@@ -69,6 +75,7 @@ final class Modules {
     static final class OnBox {
         String name;
         String version;
+        long code = -1;
         /** Installed or updated, and running from the next restart. */
         boolean waiting;
         boolean off;
@@ -93,7 +100,7 @@ final class Modules {
     static Map<String, OnBox> onBox(Context context) throws Exception {
         String out = SelfAdb.shell(context, "su -c 'echo root=$(id -u); cd /data/adb || exit;"
                 + " for p in modules/*/module.prop modules_update/*/module.prop; do [ -f $p ] || continue;"
-                + " d=${p%/module.prop}; echo dir=$d; grep -E \"^(name|version)=\" $p;"
+                + " d=${p%/module.prop}; echo dir=$d; grep -E \"^(name|version|versionCode)=\" $p;"
                 + " for f in update disable remove; do [ -e $d/$f ] && echo flag=$f; done; done; echo end=1'");
         if (!out.contains("root=0") || !out.contains("end=1")) throw new java.io.IOException("no root: " + out.trim());
         Map<String, OnBox> found = new LinkedHashMap<>();
@@ -114,6 +121,8 @@ final class Modules {
                 m.name = value;
             } else if (key.equals("version")) {
                 m.version = value;
+            } else if (key.equals("versionCode")) {
+                m.code = code(value);
             } else if (key.equals("flag")) {
                 if (value.equals("update")) m.waiting = true;
                 if (value.equals("disable")) m.off = true;
@@ -123,19 +132,38 @@ final class Modules {
         return found;
     }
 
-    /** The listed modules made for this box model, given what's on it. */
-    static List<Listed> forThisBox(Map<String, OnBox> onBox) {
+    /** A versionCode as a number; -1 without a readable one. */
+    static long code(String value) {
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /** Whether the release is newer than what's on the box: by versionCode when both have one, as Magisk does. */
+    static boolean newer(Release r, OnBox m) {
+        if (r.code >= 0 && m.code >= 0 && r.code != m.code) return r.code > m.code;
+        return Jobs.compare(m.version, r.version) < 0;
+    }
+
+    /** The listed modules made for this box model, given what's on it, then the added ones. */
+    static List<Listed> forThisBox(Context context, Map<String, OnBox> onBox) {
         List<Listed> list = new ArrayList<>();
+        List<Listed> added = ModuleSources.load(context);
         for (Listed c : LISTED) {
+            if (added.stream().anyMatch(a -> a.id.equals(c.id))) continue;
             OnBox m = onBox.get(c.id);
             if (!c.device.equals(android.os.Build.DEVICE)) continue;
             if (c.updates == null || (m != null && c.updates.equals(m.name))) list.add(c);
         }
+        list.addAll(added);
         return list;
     }
 
     /** The module's newest release; throws if GitHub can't be reached or doesn't give the file and its SHA-256. */
-    static Release newest(Listed c) throws Exception {
+    static Release newest(Context context, Listed c) throws Exception {
+        if (c.added()) return ModuleSources.newest(context, c);
         JSONObject release = new JSONObject(Jobs.get("https://api.github.com/repos/" + c.repo + "/releases/latest"));
         JSONArray assets = release.getJSONArray("assets");
         for (int i = 0; i < assets.length(); i++) {
@@ -181,13 +209,8 @@ final class Modules {
 
     /** Whether the file says it's this module, and the same variant of it. */
     private static boolean isModule(File file, Listed c) throws Exception {
-        try (ZipFile zip = new ZipFile(file)) {
-            ZipEntry entry = zip.getEntry("module.prop");
-            if (entry == null) return false;
-            List<String> lines = Arrays.asList(new String(Streams.readAll(zip.getInputStream(entry)),
-                    StandardCharsets.UTF_8).split("\\s*\\n"));
-            return lines.contains("id=" + c.id) && (c.updates == null || lines.contains("name=" + c.updates));
-        }
+        Map<String, String> prop = ModuleSources.prop(file);
+        return c.id.equals(prop.get("id")) && (c.updates == null || c.updates.equals(prop.get("name")));
     }
 
     /** The module's own words for refusing ("! ..."), or Magisk's last line. */

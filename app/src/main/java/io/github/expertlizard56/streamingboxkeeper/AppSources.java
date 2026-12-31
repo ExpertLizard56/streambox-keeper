@@ -140,6 +140,12 @@ final class AppSources {
         return GITHUB.matcher(s).find() || s.matches("(?i)https?://\\S+") || CODE.matcher(s).matches();
     }
 
+    /** "owner/repo" from a GitHub link, or null. */
+    static String repo(String link) {
+        Matcher github = GITHUB.matcher(link.trim());
+        return github.lookingAt() ? github.group(1) + "/" + github.group(2).replaceAll("\\.git$", "") : null;
+    }
+
     /** What the last look found, for the screen ("Up to date", "Updated to 32.71", "Couldn't check: ..."). */
     static String status(Context context, String pkg) {
         return prefs(context).getString("status." + pkg, "Not checked yet");

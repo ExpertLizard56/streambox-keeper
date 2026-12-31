@@ -3,13 +3,23 @@ package io.github.expertlizard56.streamingboxkeeper;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.View;
+import android.widget.EditText;
+import android.widget.LinearLayout;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.json.JSONObject;
 
-/** Magisk modules (Modules): what's on the box, installing or updating a listed one, and the restart it needs. */
+/**
+ * Magisk modules (Modules): what's on the box, installing or updating a listed one, adding one by its GitHub page
+ * (ModuleSources), and the restart a change needs.
+ */
 public class ModulesActivity extends Activity {
+
+    /** The tag of the "Add a module" card; no module id starts with a plus. */
+    private static final String ADD = "+";
 
     private Screen screen;
     private Map<String, Modules.OnBox> onBox;
@@ -28,15 +38,24 @@ public class ModulesActivity extends Activity {
             Map<String, Modules.OnBox> now = read();
             show();
             if (now == null) return;
-            for (Modules.Listed c : Modules.forThisBox(now)) {
+            for (Modules.Listed c : Modules.forThisBox(this, now)) {
                 Modules.Release r = null;
+                String why = null;
                 try {
-                    r = Modules.newest(c);
+                    r = Modules.newest(this, c);
+                } catch (IllegalStateException e) {
+                    why = e.getMessage();
                 } catch (Exception e) {
                     android.util.Log.w("Modules", c.id + ": " + e.getMessage());
                 }
                 Modules.Release release = r;
-                runOnUiThread(() -> newest.put(c.id, release));
+                String words = why;
+                runOnUiThread(() -> {
+                    // One added or changed meanwhile was just looked at.
+                    if (newest.get(c.id) != null) return;
+                    newest.put(c.id, release);
+                    if (words != null) said.putIfAbsent(c.id, words);
+                });
             }
             show();
         }, "modules").start();
@@ -71,7 +90,7 @@ public class ModulesActivity extends Activity {
         }
         screen.start("Magisk Modules", "Nothing installs by itself. Each comes from its maker's GitHub page and works "
                 + "after a restart.");
-        List<Modules.Listed> listed = Modules.forThisBox(onBox);
+        List<Modules.Listed> listed = Modules.forThisBox(this, onBox);
         boolean restart = false;
         for (Modules.OnBox m : onBox.values()) restart |= m.waiting || m.leaving;
         if (restart) {
@@ -82,16 +101,20 @@ public class ModulesActivity extends Activity {
             Modules.OnBox m = onBox.get(c.id);
             boolean install = canInstall(c, m);
             tag(screen.card(c.title, c.about + "\n" + versions(c, m), status(c, m, install),
-                    install ? v -> ask(c, m != null) : null), c.id, keep);
+                    c.added() ? v -> choose(c, m, canInstall(c, m)) : install ? v -> ask(c, m) : null), c.id, keep);
         }
         for (Map.Entry<String, Modules.OnBox> e : onBox.entrySet()) {
             boolean shown = false;
             for (Modules.Listed c : listed) shown |= c.id.equals(e.getKey());
             if (shown) continue;
             Modules.OnBox m = e.getValue();
-            screen.card(m.name == null ? e.getKey() : m.name, "Installed: " + m.version + ". Not updated from here.",
-                    state(m), null);
+            String name = m.name == null ? e.getKey() : m.name;
+            String status = said.containsKey(e.getKey()) ? said.get(e.getKey()) : state(m);
+            tag(screen.card(name, "Installed: " + m.version + ". Not updated from here: press OK to give its GitHub page.",
+                    status, v -> askLink(e.getKey(), name, "")), e.getKey(), keep);
         }
+        tag(screen.card("+  Add a module", "Any Magisk module with a release on GitHub, by its GitHub page.",
+                said.get(ADD), v -> askLink(null, null, "")), ADD, keep);
         // Otherwise the page itself has it, and the first press of OK does nothing.
         View now = getCurrentFocus();
         if (now == null || now.getTag() == null) screen.column.requestFocus();
@@ -105,7 +128,7 @@ public class ModulesActivity extends Activity {
 
     private boolean canInstall(Modules.Listed c, Modules.OnBox m) {
         Modules.Release r = newest.get(c.id);
-        return r != null && (m == null || (!m.leaving && Jobs.compare(m.version, r.version) < 0));
+        return r != null && (m == null || (!m.leaving && Modules.newer(r, m)));
     }
 
     private String versions(Modules.Listed c, Modules.OnBox m) {
@@ -130,13 +153,134 @@ public class ModulesActivity extends Activity {
         return null;
     }
 
-    private void ask(Modules.Listed c, boolean update) {
+    /** An added module's choices. */
+    private void choose(Modules.Listed c, Modules.OnBox m, boolean install) {
         if (busy) return;
+        java.util.ArrayList<String> items = new java.util.ArrayList<>();
+        if (install) items.add((m == null ? "Install" : "Update to") + " version " + newest.get(c.id).version);
+        items.add("Change where it comes from");
+        items.add(m == null ? "Take it off this page" : "Stop updating it");
+        new AlertDialog.Builder(this)
+                .setTitle(c.title)
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    int pick = install ? which : which + 1;
+                    if (pick == 0) {
+                        ask(c, m);
+                    } else if (pick == 1) {
+                        askLink(c.id, c.title, "github.com/" + c.repo);
+                    } else {
+                        ModuleSources.remove(this, c.id);
+                        newest.remove(c.id);
+                        said.remove(c.id);
+                        build();
+                    }
+                })
+                .show();
+    }
+
+    /** Asks for a module's GitHub page: of the one with this id, or of a new one (null). */
+    private void askLink(String id, String title, String now) {
+        if (busy) return;
+        EditText field = new EditText(this);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        field.setSingleLine(true);
+        field.setHint("github.com/owner/module");
+        field.setText(now);
+        field.setSelection(field.getText().length());
+        LinearLayout box = new LinearLayout(this);
+        int side = Math.round(24 * getResources().getDisplayMetrics().density);
+        box.setPadding(side, 0, side, 0);
+        box.addView(field, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+                .setTitle(id == null ? "Which module?" : "Where do " + title + "'s updates come from?")
+                .setMessage("Its GitHub page. Its newest file is downloaded to see what it is; nothing is installed yet.")
+                .setView(box)
+                .setPositiveButton("Next", (d, w) -> {
+                    String repo = AppSources.repo(field.getText().toString());
+                    if (repo == null) {
+                        new AlertDialog.Builder(this).setMessage("That isn't a GitHub page. Try again.")
+                                .setPositiveButton("OK", (d2, w2) -> askLink(id, title, field.getText().toString())).show();
+                    } else {
+                        look(id, repo);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Finds the page's newest files; more than one: the person picks. */
+    private void look(String id, String repo) {
+        String card = id == null ? ADD : id;
+        work(card, "Looking at " + repo + "…", () -> {
+            List<JSONObject> files = ModuleSources.files(repo);
+            if (files.size() == 1) {
+                addFile(id, repo, files, files.get(0));
+                return;
+            }
+            String[] names = new String[files.size()];
+            for (int i = 0; i < names.length; i++) names[i] = files.get(i).getString("name");
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                new AlertDialog.Builder(this)
+                        .setTitle("Which file?")
+                        .setItems(names, (d, which) -> work(card, "Downloading " + names[which] + "…",
+                                () -> addFile(id, repo, files, files.get(which))))
+                        .show();
+            });
+        });
+    }
+
+    private void addFile(String id, String repo, List<JSONObject> files, JSONObject file) throws Exception {
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        for (Modules.Listed c : Modules.forThisBox(this, onBox)) taken.add(c.id);
+        Modules.Listed added = ModuleSources.add(this, repo, files, file, id, taken);
+        Modules.Release r = Modules.newest(this, added);
+        runOnUiThread(() -> {
+            newest.put(added.id, r);
+            said.remove(added.id);
+        });
+    }
+
+    private interface Work {
+        void run() throws Exception;
+    }
+
+    /** Runs it off the main thread with the words on that card, then what went wrong, if anything. */
+    private void work(String card, String words, Work work) {
+        if (busy) return;
+        busy = true;
+        said.put(card, words);
+        build();
+        new Thread(() -> {
+            String failed = null;
+            try {
+                work.run();
+            } catch (IllegalStateException e) {
+                failed = e.getMessage();
+            } catch (Exception e) {
+                android.util.Log.w("Modules", card + ": " + e);
+                failed = "Couldn't get it from GitHub. Try again.";
+            }
+            String why = failed;
+            runOnUiThread(() -> {
+                busy = false;
+                if (why == null) said.remove(card);
+                else said.put(card, why);
+            });
+            show();
+        }, "module-look").start();
+    }
+
+    private void ask(Modules.Listed c, Modules.OnBox m) {
+        if (busy) return;
+        boolean update = m != null;
         Modules.Release r = newest.get(c.id);
+        String replaces = update && r.name != null && !r.name.equals(m.name) ? " It replaces " + m.name + "." : "";
         new AlertDialog.Builder(this)
                 .setTitle((update ? "Update " : "Install ") + c.title + "?")
                 .setMessage("Version " + r.version + " from github.com/" + c.repo + ". It runs with full access to the box, "
-                        + "after the next restart.")
+                        + "after the next restart." + replaces)
                 .setPositiveButton(update ? "Update" : "Install", (d, w) -> install(c, r))
                 .setNegativeButton("Cancel", null)
                 .show();
