@@ -193,8 +193,10 @@ public class ModulesActivity extends Activity {
 
     private void askChange(String id, String title, Modules.OnBox m, Modules.Change change) {
         boolean delete = change == Modules.Change.DELETE;
-        String google = id.equals("noogle-microg") ? " Without it, the box uses its own Google Play Services again, and "
-                + "apps may need you to sign in again." : "";
+        boolean microG = (id + " " + m.name).toLowerCase(java.util.Locale.ROOT).contains("microg");
+        String google = microG ? "\n\nWithout it, the box uses its own Google Play Services again. Google's system updater"
+                + " can come back with it, and a system update removes root and every module. Apps may also need you to sign"
+                + " in again." : "";
         new AlertDialog.Builder(this)
                 .setTitle((delete ? "Delete " : "Disable ") + title + "?")
                 .setMessage((delete ? "It comes off the box at the next restart. Until then you can still keep it."

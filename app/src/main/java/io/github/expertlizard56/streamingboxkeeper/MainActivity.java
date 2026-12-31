@@ -27,6 +27,7 @@ public class MainActivity extends Page {
             if (powerCard(true)) todo++;
             if (micCard()) todo++;
             if (inputCard(true)) todo++;
+            todo += rootCards();
             if (todo > 0 && !stepsShown) screen.toTop();  // onto the first step when they appear
             stepsShown = todo > 0;
             screen.about(todo == 0 ? "Everything is set up." : todo == 1 ? "One thing needs doing." : todo + " things need doing.");

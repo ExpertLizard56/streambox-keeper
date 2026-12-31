@@ -76,6 +76,7 @@ public class Check extends BroadcastReceiver {
                     if (Features.on(context, Features.ASSISTANT)) Assistant.keepOff(context);
                     updateDaily(context);
                     Jobs.run(context);
+                    RootWatch.run(context);
                 }
             } finally {
                 if (awake.isHeld()) awake.release();

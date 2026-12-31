@@ -28,7 +28,9 @@ final class SetUp {
         remote = allowed ? RemoteSetup.read(context) : null;
         assistant = allowed ? Assistant.read(context) : null;
         mic = allowed ? RemoteMic.read(context) : null;
-        magisk = allowed && Modules.magisk(context);
+        Boolean found = allowed ? Modules.magisk(context) : null;
+        RootWatch.root(context, found);
+        magisk = Boolean.TRUE.equals(found);
     }
 
     /** Not on the main thread. */

@@ -7,11 +7,14 @@
 //!  - a different fingerprint (a firmware update): every watched setting that differs from what's remembered gets the
 //!    remembered value back, then the new fingerprint is remembered.
 //!
-//! A setting that couldn't be read (missing) is never put back, never remembered over and never written blank.
+//! A setting that couldn't be read (missing) is never put back, never remembered over and never written blank. One the
+//! box says is unset ("") was reset, since choosing something always writes it: what's remembered stays remembered, and
+//! goes back after a firmware update.
 //!
-//! The apps the person turned off ("appsOff", "pm disable-user") are kept the same way, as a set: after a firmware
-//! update, any remembered one that's on again is turned off again; one the person turns back on stays on. Apps the
-//! firmware itself keeps off (enabled=2) aren't the person's choice and aren't remembered.
+//! The apps the person turned off ("appsOff", "pm disable-user") and the other apps' accessibility services
+//! ("helpers") are kept the same way, as sets: after a firmware update, any remembered one that's missing goes back;
+//! one the person changed stays changed. Apps the firmware itself keeps off (enabled=2) aren't the person's choice and
+//! aren't remembered.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -21,7 +24,41 @@ pub const SCREENSAVER: &str = "screensaver";
 pub const HOME: &str = "home";
 pub const REMOTE_HELPER: &str = "remoteHelper";
 pub const APPS_OFF: &str = "appsOff";
-pub const ALL: [&str; 6] = [FRAME_RATE, HDR, SCREENSAVER, HOME, REMOTE_HELPER, APPS_OFF];
+pub const HELPERS: &str = "helpers";
+pub const SOUND_FORMATS: &str = "soundFormats";
+/// The settings read as they stand: the remembered key, and its name in the shell call's output.
+const PLAIN: [(&str, &str); 11] = [
+    (FRAME_RATE, "frame"),
+    (HDR, "hdr"),
+    (SCREENSAVER, "saver"),
+    ("sound", "sound"),
+    ("location", "location"),
+    ("wifiScan", "wifiScan"),
+    ("bluetoothScan", "bluetoothScan"),
+    ("internetCheck", "internetCheck"),
+    ("autoUpdate", "autoUpdate"),
+    ("boxName", "boxName"),
+    ("voice", "voice"),
+];
+/// Every key, in the order the screen shows them (KeptSettings.ALL).
+pub const ALL: [&str; 16] = [
+    FRAME_RATE,
+    HDR,
+    "sound",
+    SOUND_FORMATS,
+    SCREENSAVER,
+    HOME,
+    "boxName",
+    REMOTE_HELPER,
+    HELPERS,
+    "voice",
+    "location",
+    "wifiScan",
+    "bluetoothScan",
+    "internetCheck",
+    "autoUpdate",
+    APPS_OFF,
+];
 
 pub type Values = Vec<(String, String)>;
 
@@ -54,7 +91,7 @@ pub fn decide(
             }
             continue;
         };
-        if key == APPS_OFF {
+        if key == APPS_OFF || key == HELPERS {
             let now_set = set(Some(is));
             let back: BTreeSet<String> = set(was.map(String::as_str))
                 .difference(&now_set)
@@ -62,7 +99,7 @@ pub fn decide(
                 .collect();
             if firmware_changed && !back.is_empty() {
                 put_back.push((key.into(), join(&back)));
-                // Until KeepSettings knows which went off again (an uninstalled one can't), keep them all.
+                // Until KeepSettings knows which went back (an uninstalled one can't), keep them all.
                 let all: BTreeSet<String> = now_set.union(&back).cloned().collect();
                 remember.push((key.into(), join(&all)));
             } else {
@@ -71,6 +108,14 @@ pub fn decide(
             continue;
         }
         match was {
+            // Unset: reset, not chosen.
+            Some(was) if is.is_empty() => {
+                if firmware_changed {
+                    put_back.push((key.into(), was.clone()));
+                }
+                remember.push((key.into(), was.clone()));
+            }
+            None if is.is_empty() => {}
             Some(was) if firmware_changed && was != is => {
                 put_back.push((key.into(), was.clone()));
                 remember.push((key.into(), was.clone()));
@@ -129,9 +174,20 @@ pub fn with_helper(services: &str, pkg: &str, service: &str, on: bool) -> String
     out.join(":")
 }
 
-/// Reads KeepSettings' one shell call: lines "fp=", "frame=", "hdr=", "saver=", "a11y=", "home=", "off=". Gives the
-/// fingerprint under "fp" and the watched settings by their keys; a value that's empty or "null" (unset, or the read
-/// failed) is left out, so it's never written back blank.
+/// The other apps' services in the accessibility list, as a set.
+fn helpers(services: &str, pkg: &str) -> BTreeSet<String> {
+    let own = format!("{pkg}/");
+    services
+        .split(':')
+        .map(str::trim)
+        .filter(|s| s.contains('/') && !s.contains(',') && !s.starts_with(&own))
+        .map(String::from)
+        .collect()
+}
+
+/// Reads KeepSettings' one shell call: "name=value" lines (PLAIN's names, "fp", "formats", "a11y", "home", "off").
+/// Gives the fingerprint under "fp" and the watched settings by their keys: "" for one the box says is unset ("null"),
+/// and nothing for one that's empty or missing (the read failed).
 pub fn parse(out: &str, pkg: &str) -> Values {
     let mut raw: HashMap<&str, &str> = HashMap::new();
     for line in out.split('\n') {
@@ -140,15 +196,20 @@ pub fn parse(out: &str, pkg: &str) -> Values {
         }
     }
     let mut found = Values::new();
-    let mut put = |key: &str, v: Option<&&str>| {
-        if let Some(v) = v.filter(|v| !v.is_empty() && **v != "null") {
+    if let Some(fp) = raw.get("fp").filter(|v| !v.is_empty() && **v != "null") {
+        found.push(("fp".into(), fp.to_string()));
+    }
+    for (key, name) in PLAIN {
+        if let Some(v) = raw.get(name).filter(|v| !v.is_empty()) {
+            let v = if *v == "null" { "" } else { v };
             found.push((key.into(), v.to_string()));
         }
-    };
-    put("fp", raw.get("fp"));
-    put(FRAME_RATE, raw.get("frame"));
-    put(HDR, raw.get("hdr"));
-    put(SCREENSAVER, raw.get("saver"));
+    }
+    // Sorted, so the box writing the same formats in another order isn't a change.
+    if let Some(formats) = raw.get("formats").filter(|v| !v.is_empty()) {
+        let list = if *formats == "null" { "" } else { formats };
+        found.push((SOUND_FORMATS.into(), join(&set(Some(list)))));
+    }
     // No Home chosen yet (the system's chooser), or no component at all: nothing to keep.
     if let Some(home) = raw.get("home")
         && home.contains('/')
@@ -161,6 +222,7 @@ pub fn parse(out: &str, pkg: &str) -> Values {
     if let Some(a11y) = raw.get("a11y") {
         let list = if *a11y == "null" { "" } else { a11y };
         found.push((REMOTE_HELPER.into(), helper_state(list, pkg).into()));
+        found.push((HELPERS.into(), join(&helpers(list, pkg))));
     }
     // An empty "off=" is a real answer (none turned off); no line at all means the app list wasn't read.
     if let Some(off) = raw.get("off") {

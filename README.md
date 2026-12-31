@@ -21,10 +21,11 @@ the box while it sleeps.
   (Settings > Remotes & Accessories).
 - **Remote mic check.** If the remote's buttons work but Google TV never set up its mic (so voice search hears
   nothing), the app's home page says so and how to fix it: forget the remote and pair it again.
-- **Keep my settings (optional).** After a system update, puts back the box settings it reset (frame rate
-  matching, HDR output, screen saver, home screen, the TV remote helper) to what you had, and turns back off
-  any app you'd turned off that the update turned back on. Changes you make yourself
-  are kept: it remembers your box as it is, nothing is preset.
+- **Keep my settings (optional).** After a system update, puts back the box settings it reset to what you had: frame
+  rate matching, HDR output, sound format, screen saver, home screen, box name, voice typing, button helpers, location,
+  background scanning, the internet check and automatic updates. It also turns back off any app you'd turned off.
+  Changes you make yourself are kept: it remembers your box as it is, nothing is preset. **Put back now** lists what
+  changed in the last 30 days, and you pick what to put back.
 - **Disable remote buttons.** Press a remote button on its page to disable it, such as an app button for an app
   you don't have (which would open the Play Store).
 - **App updates (optional).** Keeps any app you choose up to date: give it the app's Downloader code (the numbers
@@ -37,6 +38,8 @@ the box while it sleeps.
   disables, enables or deletes them when you press OK, never by itself. Changes work after a restart. Add any module by its GitHub page; a few for the Onn 4K Pro (2026) are listed
   already. It always gets the newest release. It doesn't root a box. The modules are other people's work, nobody checks
   them for you, and a bad one can stop a box from starting: install them at your own risk.
+- **Root warnings (only on a box that has Magisk).** The home page says so if root, a module, or what blocks system
+  updates on your box goes missing.
 
 Every feature has its own switch in the app. Nothing happens on screen while you're watching.
 

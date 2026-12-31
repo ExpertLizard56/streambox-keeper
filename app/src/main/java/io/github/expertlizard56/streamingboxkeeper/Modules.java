@@ -89,12 +89,13 @@ final class Modules {
     private Modules() {
     }
 
-    /** Whether this box has Magisk. Doesn't ask for root, so Magisk shows nothing. */
-    static boolean magisk(Context context) {
+    /** Whether this box has Magisk; null when it couldn't be asked. Doesn't ask for root, so Magisk shows nothing. */
+    static Boolean magisk(Context context) {
         try {
-            return SelfAdb.shell(context, "command -v magisk").contains("/magisk");
+            String out = SelfAdb.shell(context, "command -v magisk; echo end=1");
+            return out.contains("end=1") ? out.contains("/magisk") : null;
         } catch (Exception e) {
-            return false;
+            return null;
         }
     }
 
@@ -135,6 +136,7 @@ final class Modules {
             String was = prefs(context).getString(WAS + e.getKey(), "");
             e.getValue().turned = was.equals(boot(context) + (e.getValue().off ? "on" : "off"));
         }
+        RootWatch.modules(context, found);
         return found;
     }
 
@@ -156,6 +158,7 @@ final class Modules {
                 + (set ? "touch " + flag + " && [ -e " + flag : "rm -f " + flag + " && [ ! -e " + flag)
                 + " ] && echo keeper=changed'");
         if (!out.contains("keeper=changed")) throw new java.io.IOException(reason(out));
+        if (set) RootWatch.forget(context, id);  // the person's own choice, so nothing to warn about
         String boot = boot(context);
         if (flag.equals("disable") && !prefs(context).getString(WAS + id, "").startsWith(boot)) {
             prefs(context).edit().putString(WAS + id, boot + (m.off ? "off" : "on")).apply();
@@ -163,7 +166,7 @@ final class Modules {
     }
 
     /** Which start of the box this is. */
-    private static String boot(Context context) {
+    static String boot(Context context) {
         return android.provider.Settings.Global.getInt(context.getContentResolver(),
                 android.provider.Settings.Global.BOOT_COUNT, 0) + ":";
     }

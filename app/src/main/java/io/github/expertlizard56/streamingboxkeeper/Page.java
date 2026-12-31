@@ -1,6 +1,7 @@
 package io.github.expertlizard56.streamingboxkeeper;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -166,6 +167,24 @@ abstract class Page extends Activity {
                         + now.mic.broken + ", then hold Back + Home until its light blinks.",
                 "Press OK to open settings", v -> openSettings(Settings.ACTION_BLUETOOTH_SETTINGS));
         return true;
+    }
+
+    /** What a rooted box lost (RootWatch); returns how many cards. OK offers to stop the warning. */
+    final int rootCards() {
+        java.util.List<RootWatch.Problem> all = RootWatch.problems(this);
+        for (RootWatch.Problem p : all) {
+            screen.todo(p.title, p.detail, "Press OK for choices", v -> {
+                AlertDialog.Builder ask = new AlertDialog.Builder(this).setTitle(p.title).setMessage(p.detail)
+                        .setPositiveButton("Keep the warning", null)
+                        .setNegativeButton("Stop warning", (d, w) -> {
+                            RootWatch.accept(this, p);
+                            draw();
+                        });
+                if (p.module != null) ask.setNeutralButton("Magisk Modules", (d, w) -> open(ModulesActivity.class));
+                ask.show();
+            });
+        }
+        return all.size();
     }
 
     /** Which button opens the input menu (InputKey), and whether the remote also switches the TV by itself. */

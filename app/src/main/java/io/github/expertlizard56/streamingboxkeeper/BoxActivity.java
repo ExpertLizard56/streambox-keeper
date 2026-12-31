@@ -1,6 +1,9 @@
 package io.github.expertlizard56.streamingboxkeeper;
 
 import android.app.AlertDialog;
+import android.text.format.DateFormat;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /** Box Settings: Keep my settings (KeepSettings) and Google Assistant switched off (Assistant). */
@@ -9,6 +12,8 @@ public class BoxActivity extends Page {
     /** What each switch is doing or last did while the page is open; null for its usual words. */
     private String keepSaid;
     private String assistantSaid;
+    private String backSaid;
+    private boolean backBusy;
 
     @Override
     void draw() {
@@ -39,17 +44,79 @@ public class BoxActivity extends Page {
                     draw();
                 });
         if (on && !kept.isEmpty()) {
-            screen.card("What's remembered", "Frame rate matching, HDR output, screen saver, home screen, the remote helper"
-                    + " and the apps you turned off.", kept.size() == 1 ? "1 setting" : kept.size() + " settings", v -> {
-                        StringBuilder all = new StringBuilder();
-                        for (Map.Entry<String, String> e : kept.entrySet()) {
-                            all.append(all.length() == 0 ? "" : "\n").append(KeptSettings.label(e.getKey())).append(": ")
-                                    .append(KeptSettings.shown(e.getKey(), e.getValue()));
-                        }
-                        new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK).setTitle("What's Remembered")
-                                .setMessage(all).setPositiveButton("OK", null).show();
-                    });
+            screen.card("Put back now", "Shows settings that changed in the last 30 days, to put back the ones you pick.",
+                    backSaid, v -> lookForChanges());
+            screen.card("What's remembered", "Picture, sound, the home screen, small box settings and the apps you turned off.",
+                    kept.size() == 1 ? "1 setting" : kept.size() + " settings", v -> remembered(kept));
         }
+    }
+
+    private void remembered(Map<String, String> kept) {
+        StringBuilder all = new StringBuilder();
+        for (Map.Entry<String, String> e : kept.entrySet()) {
+            all.append(all.length() == 0 ? "" : "\n").append(KeptSettings.label(e.getKey())).append(": ")
+                    .append(KeptSettings.shown(this, e.getKey(), e.getValue()));
+        }
+        dialog().setTitle("What's Remembered").setMessage(all).setPositiveButton("OK", null).show();
+    }
+
+    private void lookForChanges() {
+        if (backBusy) return;
+        backBusy = true;
+        backSaid = "Looking…";
+        draw();
+        new Thread(() -> {
+            List<KeepSettings.Offer> offers = KeepSettings.offers(this);
+            runOnUiThread(() -> {
+                backBusy = false;
+                backSaid = offers == null ? "Couldn't read the box: it needs system access (see About)"
+                        : offers.isEmpty() ? "Nothing has changed" : null;
+                if (isDestroyed()) return;
+                draw();
+                if (offers != null && !offers.isEmpty()) pick(offers);
+            });
+        }, "put-back-look").start();
+    }
+
+    private void pick(List<KeepSettings.Offer> offers) {
+        String[] lines = new String[offers.size()];
+        boolean[] ticked = new boolean[lines.length];
+        for (int i = 0; i < lines.length; i++) {
+            KeepSettings.Offer o = offers.get(i);
+            String was = KeptSettings.shown(this, o.key, o.was);
+            String when = o.at == 0 ? "" : ", changed " + DateFormat.format("MMM d", o.at);
+            lines[i] = KeptSettings.APPS_OFF.equals(o.key) ? "Turn off again: " + was + when
+                    : KeptSettings.HELPERS.equals(o.key) ? "Turn on again: " + was + when
+                    : KeptSettings.label(o.key) + ": " + was + " (now " + KeptSettings.shown(this, o.key, o.now) + when + ")";
+            ticked[i] = true;
+        }
+        dialog().setTitle("Put these back?")
+                .setMultiChoiceItems(lines, ticked, (d, which, on) -> ticked[which] = on)
+                .setPositiveButton("Put back", (d, w) -> {
+                    List<KeepSettings.Offer> picked = new ArrayList<>();
+                    for (int i = 0; i < ticked.length; i++) if (ticked[i]) picked.add(offers.get(i));
+                    if (!picked.isEmpty()) putBack(picked);
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void putBack(List<KeepSettings.Offer> picked) {
+        if (backBusy) return;
+        backBusy = true;
+        backSaid = "Putting them back…";
+        draw();
+        new Thread(() -> {
+            String problem = KeepSettings.putBack(this, picked);
+            runOnUiThread(() -> {
+                backBusy = false;
+                backSaid = problem == null ? "Done" : problem;
+                if (!isDestroyed()) draw();
+            });
+        }, "put-back").start();
+    }
+
+    private AlertDialog.Builder dialog() {
+        return new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK);
     }
 
     /**
