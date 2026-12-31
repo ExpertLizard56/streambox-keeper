@@ -14,7 +14,7 @@ import org.json.JSONObject;
 
 /**
  * Magisk modules (Modules): what's on the box, installing or updating a listed one, adding one by its GitHub page
- * (ModuleSources), and the restart a change needs.
+ * (ModuleSources), turning one on or off, deleting one, and the restart a change needs.
  */
 public class ModulesActivity extends Activity {
 
@@ -88,11 +88,11 @@ public class ModulesActivity extends Activity {
                     + "then open this page again.");
             return;
         }
-        screen.start("Magisk Modules", "Nothing installs by itself. Each comes from its maker's GitHub page and works "
+        screen.start("Magisk Modules", "Press OK on a module for its choices. Nothing installs by itself, and changes work "
                 + "after a restart.");
         List<Modules.Listed> listed = Modules.forThisBox(this, onBox);
         boolean restart = false;
-        for (Modules.OnBox m : onBox.values()) restart |= m.waiting || m.leaving;
+        for (Modules.OnBox m : onBox.values()) restart |= m.waiting || m.leaving || m.turned;
         if (restart) {
             tag(screen.card("Restart Now", "A module change is waiting for a restart.", null, v -> askRestart()),
                     "restart", keep);
@@ -101,7 +101,7 @@ public class ModulesActivity extends Activity {
             Modules.OnBox m = onBox.get(c.id);
             boolean install = canInstall(c, m);
             tag(screen.card(c.title, c.about + "\n" + versions(c, m), status(c, m, install),
-                    c.added() ? v -> choose(c, m, canInstall(c, m)) : install ? v -> ask(c, m) : null), c.id, keep);
+                    c.added() || m != null ? v -> choose(c.id, c.title, c, m) : install ? v -> ask(c, m) : null), c.id, keep);
         }
         for (Map.Entry<String, Modules.OnBox> e : onBox.entrySet()) {
             boolean shown = false;
@@ -110,8 +110,8 @@ public class ModulesActivity extends Activity {
             Modules.OnBox m = e.getValue();
             String name = m.name == null ? e.getKey() : m.name;
             String status = said.containsKey(e.getKey()) ? said.get(e.getKey()) : state(m);
-            tag(screen.card(name, "Installed: " + m.version + ". Not updated from here: press OK to give its GitHub page.",
-                    status, v -> askLink(e.getKey(), name, "")), e.getKey(), keep);
+            tag(screen.card(name, "Installed: " + m.version + ". To update it from here, give its GitHub page.",
+                    status, v -> choose(e.getKey(), name, null, m)), e.getKey(), keep);
         }
         tag(screen.card("+  Add a module", "Any Magisk module with a release on GitHub, by its GitHub page.",
                 said.get(ADD), v -> askLink(null, null, "")), ADD, keep);
@@ -139,7 +139,7 @@ public class ModulesActivity extends Activity {
     private String status(Modules.Listed c, Modules.OnBox m, boolean install) {
         if (said.containsKey(c.id)) return said.get(c.id);
         String state = m == null ? null : state(m);
-        if (state != null && !install) return state;
+        if (state != null) return install ? state + " Press OK to update." : state;
         if (!newest.containsKey(c.id)) return "Checking for the newest version…";
         if (newest.get(c.id) == null) return "Couldn't check for the newest version. Open this page again to retry.";
         if (install) return m == null ? "Press OK to install." : "Press OK to update.";
@@ -149,33 +149,82 @@ public class ModulesActivity extends Activity {
     private static String state(Modules.OnBox m) {
         if (m.leaving) return "Comes off at the next restart.";
         if (m.waiting) return "Restart the box to finish.";
-        if (m.off) return "Turned off in Magisk.";
+        if (m.turned) return m.off ? "Disabled from the next restart." : "Enabled from the next restart.";
+        if (m.off) return "Disabled.";
         return null;
     }
 
-    /** An added module's choices. */
-    private void choose(Modules.Listed c, Modules.OnBox m, boolean install) {
+    /** A module's choices; c is null for one on the box that nothing here updates, m for one that isn't on the box. */
+    private void choose(String id, String title, Modules.Listed c, Modules.OnBox m) {
         if (busy) return;
-        java.util.ArrayList<String> items = new java.util.ArrayList<>();
-        if (install) items.add((m == null ? "Install" : "Update to") + " version " + newest.get(c.id).version);
-        items.add("Change where it comes from");
-        items.add(m == null ? "Take it off this page" : "Stop updating it");
+        java.util.LinkedHashMap<String, Runnable> items = new java.util.LinkedHashMap<>();
+        if (c != null && canInstall(c, m)) {
+            items.put((m == null ? "Install" : "Update to") + " version " + newest.get(id).version, () -> ask(c, m));
+        }
+        if (m != null && m.leaving) {
+            items.put("Don't delete it", () -> change(id, m, Modules.Change.KEEP));
+        } else if (m != null && !m.waiting) {
+            if (m.off) items.put("Enable", () -> change(id, m, Modules.Change.ENABLE));
+            else items.put("Disable", () -> askChange(id, title, m, Modules.Change.DISABLE));
+            items.put("Delete", () -> askChange(id, title, m, Modules.Change.DELETE));
+        }
+        if (c == null) {
+            items.put("Give its GitHub page for updates", () -> askLink(id, title, ""));
+        } else if (c.added()) {
+            items.put("Change where it comes from", () -> askLink(id, title, "github.com/" + c.repo));
+            items.put(m == null ? "Take it off this page" : "Stop updating it", () -> {
+                ModuleSources.remove(this, id);
+                newest.remove(id);
+                said.remove(id);
+                build();
+            });
+        }
+        // Just installed: nothing to choose until the restart.
+        if (items.isEmpty()) {
+            askRestart();
+            return;
+        }
+        String[] names = items.keySet().toArray(new String[0]);
         new AlertDialog.Builder(this)
-                .setTitle(c.title)
-                .setItems(items.toArray(new String[0]), (d, which) -> {
-                    int pick = install ? which : which + 1;
-                    if (pick == 0) {
-                        ask(c, m);
-                    } else if (pick == 1) {
-                        askLink(c.id, c.title, "github.com/" + c.repo);
-                    } else {
-                        ModuleSources.remove(this, c.id);
-                        newest.remove(c.id);
-                        said.remove(c.id);
-                        build();
-                    }
-                })
+                .setTitle(title)
+                .setItems(names, (d, which) -> items.get(names[which]).run())
                 .show();
+    }
+
+    private void askChange(String id, String title, Modules.OnBox m, Modules.Change change) {
+        boolean delete = change == Modules.Change.DELETE;
+        String google = id.equals("noogle-microg") ? " Without it, the box uses its own Google Play Services again, and "
+                + "apps may need you to sign in again." : "";
+        new AlertDialog.Builder(this)
+                .setTitle((delete ? "Delete " : "Disable ") + title + "?")
+                .setMessage((delete ? "It comes off the box at the next restart. Until then you can still keep it."
+                        : "It stays on the box but doesn't run after the next restart, until you enable it.") + google)
+                .setPositiveButton(delete ? "Delete" : "Disable", (d, w) -> change(id, m, change))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void change(String id, Modules.OnBox m, Modules.Change change) {
+        if (busy) return;
+        busy = true;
+        said.put(id, "One moment…");
+        build();
+        new Thread(() -> {
+            String failed = null;
+            try {
+                Modules.change(this, id, m, change);
+            } catch (Exception e) {
+                failed = "Not changed: " + e.getMessage();
+            }
+            read();
+            String words = failed;
+            runOnUiThread(() -> {
+                busy = false;
+                if (words == null) said.remove(id);
+                else said.put(id, words);
+            });
+            show();
+        }, "module-change").start();
     }
 
     /** Asks for a module's GitHub page: of the one with this id, or of a new one (null). */
@@ -280,7 +329,8 @@ public class ModulesActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle((update ? "Update " : "Install ") + c.title + "?")
                 .setMessage("Version " + r.version + " from github.com/" + c.repo + ". It runs with full access to the box, "
-                        + "after the next restart." + replaces)
+                        + "after the next restart." + replaces
+                        + (update && m.off ? " It also turns it back on." : ""))
                 .setPositiveButton(update ? "Update" : "Install", (d, w) -> install(c, r))
                 .setNegativeButton("Cancel", null)
                 .show();

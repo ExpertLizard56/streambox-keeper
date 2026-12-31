@@ -32,8 +32,8 @@ the box while it sleeps.
   StreamBox Keeper itself, SmartTube, Moonlight and [Home Watch](https://github.com/ExpertLizard56/home-watch) go on
   the list by themselves when they're on the box (take one off and it stays off). Its own updates install right away;
   switch app updates on to get them.
-- **Magisk modules (only on a box that already has Magisk).** Shows the modules on the box and installs or updates
-  them when you press OK, never by itself. Add any module by its GitHub page; a few for the Onn 4K Pro (2026) are listed
+- **Magisk modules (only on a box that already has Magisk).** Shows the modules on the box and installs, updates,
+  disables, enables or deletes them when you press OK, never by itself. Changes work after a restart. Add any module by its GitHub page; a few for the Onn 4K Pro (2026) are listed
   already. It always gets the newest release. It doesn't root a box. The modules are other people's work, nobody checks
   them for you, and a bad one can stop a box from starting: install them at your own risk.
 

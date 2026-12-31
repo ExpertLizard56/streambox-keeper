@@ -83,6 +83,8 @@ final class Modules {
         boolean waiting;
         boolean off;
         boolean leaving;
+        /** Turned on or off here since the box started, so it still runs the old way. */
+        boolean turned;
     }
 
     private static final int INSTALL_MS = 300_000;
@@ -132,7 +134,45 @@ final class Modules {
                 if (value.equals("remove")) m.leaving = true;
             }
         }
+        for (Map.Entry<String, OnBox> e : found.entrySet()) {
+            String was = prefs(context).getString(WAS + e.getKey(), "");
+            e.getValue().turned = was.equals(boot(context) + (e.getValue().off ? "on" : "off"));
+        }
         return found;
+    }
+
+    /** What the person can do to a module that's on the box; Magisk does it at the next restart. */
+    enum Change { DISABLE, ENABLE, DELETE, KEEP }
+
+    /** How a module ran when the box started ("<boot>:on" or "<boot>:off"), saved when it's first turned on or off. */
+    private static final String WAS = "moduleWas.";
+
+    /**
+     * Turns a module on or off, or marks it to be deleted or kept, with the same marker files as the Magisk app. Not
+     * for one that waits for a restart after an install: Magisk would drop the marker with the old copy.
+     */
+    static void change(Context context, String id, OnBox m, Change change) throws Exception {
+        if (!id.matches("[A-Za-z0-9._-]+") || id.startsWith(".")) throw new java.io.IOException("odd module name");
+        String flag = change == Change.DISABLE || change == Change.ENABLE ? "disable" : "remove";
+        boolean set = change == Change.DISABLE || change == Change.DELETE;
+        String out = SelfAdb.shell(context, "su -c 'cd /data/adb/modules/" + id + " && [ ! -e update ] && "
+                + (set ? "touch " + flag + " && [ -e " + flag : "rm -f " + flag + " && [ ! -e " + flag)
+                + " ] && echo keeper=changed'");
+        if (!out.contains("keeper=changed")) throw new java.io.IOException(reason(out));
+        String boot = boot(context);
+        if (flag.equals("disable") && !prefs(context).getString(WAS + id, "").startsWith(boot)) {
+            prefs(context).edit().putString(WAS + id, boot + (m.off ? "off" : "on")).apply();
+        }
+    }
+
+    /** Which start of the box this is. */
+    private static String boot(Context context) {
+        return android.provider.Settings.Global.getInt(context.getContentResolver(),
+                android.provider.Settings.Global.BOOT_COUNT, 0) + ":";
+    }
+
+    private static android.content.SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences("keeper", Context.MODE_PRIVATE);
     }
 
     /** A versionCode as a number; -1 without a readable one. */
