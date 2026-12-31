@@ -58,6 +58,15 @@ final class FireTv implements Tv {
     private volatile boolean connected;
     private static final String FAST_KEYS_ON_TV = "/data/local/tmp/boxkeeper-keys.dex";
     private final File fastKeysHere;
+    /**
+     * A sleeping TV never hears that the box closed its connections, and a program there that only waits for keys then
+     * stays for good (Dec 31: 37 of them after one night, ~280 MB on a TV with 1.5 GB). So whatever runs on the TV says
+     * something every 10 s: on a closed connection the box's side refuses that, and the TV ends the program. WATCH
+     * and FireKeys do it themselves; this line does it for the key shell.
+     */
+    private static final String STILL_THERE = "while sleep 10 && echo; do :; done &\n";
+    /** Closes FireKeys left behind by 0.1.20 and older, which didn't do that. The $ keeps today's ("... live") running. */
+    private static final String END_OLD_KEYS = "pkill -f 'app_process / FireKey[s]$'";
     private volatile String keyDevice;
     /** Last report from the TV, or null while there is no connection. */
     private volatile String state;
@@ -131,7 +140,9 @@ final class FireTv implements Tv {
     private synchronized void connect() throws Exception {
         keyDevice = run("for d in /dev/input/event*; do getevent -p $d 2>/dev/null | grep -q amzkeyboard && echo $d; done")
                 .trim();
+        run(END_OLD_KEYS);
         keys = Core.adbOpen(keyDir, host, 5555, "shell:", OPEN_MS);
+        Core.adbWrite(keys, STILL_THERE);
         connected = true;
         startFastKeys();
     }
@@ -142,7 +153,8 @@ final class FireTv implements Tv {
         try {
             Core.adbPush(keyDir, host, 5555, fastKeysHere.getPath(), FAST_KEYS_ON_TV, 0644, OPEN_MS);
             stream = Core.adbOpen(keyDir, host, 5555,
-                    "shell:CLASSPATH=" + FAST_KEYS_ON_TV + " exec app_process / FireKeys", OPEN_MS);
+                    "shell:CLASSPATH=" + FAST_KEYS_ON_TV + " exec app_process / FireKeys live", OPEN_MS);
+            // "live" tells it from the ones END_OLD_KEYS closes.
             if ("ready".equals(Core.adbReadLine(stream))) {
                 fastKeys = stream;
                 return;

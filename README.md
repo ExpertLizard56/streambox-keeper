@@ -1,7 +1,7 @@
 # StreamBox Keeper
 
 A free app for Google TV and Android TV boxes that makes the box's remote run your TV too, and quietly looks after
-the box while it sleeps.
+the box while nobody is using it.
 
 ## What it does
 
@@ -16,6 +16,8 @@ the box while it sleeps.
   stays quick. If it doesn't finish it tries again, and the Upkeep page says so.
 - **Weekly restart when needed.** After 3 AM while the box sleeps, only if memory is full, and never while the TV
   is on.
+- **Sleep when the TV is off.** If the TV is off but the box is still awake, with nothing playing and no button pressed
+  for about 10 minutes, the box goes to sleep.
 - **Google Assistant off (optional).** The remote's mic button stops starting Google Assistant, while voice search in
   apps keeps the mic. Switched back on any time; if the mic then sends no sound at all, pair the remote again
   (Settings > Remotes & Accessories).

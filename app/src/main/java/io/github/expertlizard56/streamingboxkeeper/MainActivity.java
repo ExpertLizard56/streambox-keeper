@@ -51,7 +51,7 @@ public class MainActivity extends Page {
 
         int on = 0;
         for (String f : UpkeepActivity.FEATURES) if (Features.on(this, f)) on++;
-        screen.card("Upkeep", "Wi-Fi, nightly cleanup and the weekly restart.",
+        screen.card("Upkeep", "Wi-Fi, nightly cleanup, the weekly restart and sleep.",
                 on == 0 ? "All off" : on == UpkeepActivity.FEATURES.length ? "All on"
                         : on + " of " + UpkeepActivity.FEATURES.length + " on", v -> open(UpkeepActivity.class));
 

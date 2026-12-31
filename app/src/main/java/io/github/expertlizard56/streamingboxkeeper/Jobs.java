@@ -29,6 +29,9 @@ import org.json.JSONObject;
  *    there is one, but not depending on it) and the TV isn't on (asked over HDMI-CEC). Check's Back on Wi-Fi after a
  *    drop uses the same quiet restart. One-touch play is switched off for the restart, so the box coming back up doesn't
  *    turn the TV on, and switched back on afterwards if it was on.
+ *  - Sleep when the TV is off (every check, online or not): a box can miss its TV's standby signal (it was restarting, or
+ *    the TV doesn't send one) and then stay awake for days. It sleeps when the TV has said standby, and nothing has
+ *    played and no button was pressed, for about 10 minutes. A TV that doesn't answer never counts as off.
  * Everything goes through SelfAdb (the box's own system), allowed once on the box.
  */
 final class Jobs {
@@ -84,9 +87,16 @@ final class Jobs {
      * is offline; "rejoin:30" first makes the outage 30 minutes old, so the steps can be tried without waiting (from about
      * 30 minutes that can restart the box). In a debug build "offline:on" / "offline:off" make the box count as offline or
      * not (Check.testOffline), since an emulator's Ethernet can't be taken down.
+     * Sleep when the TV is off: "sleep" is one round; "sleep:due" one as if the TV had already been off long enough (it
+     * still has to say standby now). In a debug build "tv:1", "tv:0" and "tv:" make the TV say standby, on, or its own
+     * answer again.
      */
     static void runOne(Context context, String job) {
         SharedPreferences prefs = context.getSharedPreferences("keeper", Context.MODE_PRIVATE);
+        if (job != null && job.startsWith("tv:")) {
+            prefs.edit().putString("testTv", job.substring("tv:".length())).apply();
+            return;
+        }
         if (job != null && job.startsWith("rejoin")) {
             rejoinTest(context, job);
             return;
@@ -99,6 +109,12 @@ final class Jobs {
             case "update": Updater.check(context); break;
             case "restart": restartIfNeeded(context, prefs, System.currentTimeMillis(), true); break;
             case "check": Check.run(context); break;
+            case "sleep": sleepWithTv(context); break;
+            case "sleep:due":  // as if the TV had been off for long enough
+                prefs.edit().putLong("tvOffSince", SystemClock.elapsedRealtime() - TV_OFF_FOR_MS)
+                        .putInt("tvOffBoot", Check.bootCount(context)).apply();
+                sleepWithTv(context);
+                break;
             case "offline:on": case "offline:off":
                 prefs.edit().putBoolean("testOffline", job.endsWith("on")).apply();
                 Log.i(TAG, "test: counted as offline " + Check.testOffline(context));
@@ -309,6 +325,75 @@ final class Jobs {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    // --- sleep when the TV is off ---
+
+    /** Just under 10 minutes, so the third check in a row (they're 5 minutes apart) sees it. */
+    private static final long TV_OFF_FOR_MS = 9 * 60 * 1000L;
+
+    /** One look: counts how long the TV has been off with the box awake and unused, and sleeps the box when it's due. */
+    static void sleepWithTv(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences("keeper", Context.MODE_PRIVATE);
+        PowerManager power = context.getSystemService(PowerManager.class);
+        if (!Features.on(context, Features.SLEEP_WITH_TV) || !power.isInteractive()) {
+            prefs.edit().remove("tvOffSince").apply();
+            return;
+        }
+        if (!SelfAdb.knownAllowed(context)) return;  // the box would ask on its screen
+        String playing;
+        int tv;
+        try {
+            playing = SelfAdb.shell(context, "dumpsys audio | grep AudioPlaybackConfiguration | grep 'state:started'");
+            tv = askTv(context, prefs);
+        } catch (Exception e) {
+            Log.i(TAG, "couldn't ask whether the TV is on: " + e.getMessage());
+            return;
+        }
+        // Keeper's own link to the TV: it knows a TV that doesn't answer over HDMI, and wins when it says on.
+        if ("1".equals(TvState.on)) tv = TV_ON;
+        else if (tv == TV_SILENT && "0".equals(TvState.on)) tv = TV_STANDBY;
+        if (tv == TV_SILENT) return;  // not known now: neither counts nor starts over
+        if (tv != TV_STANDBY || playing.contains("AudioPlaybackConfiguration")) {
+            prefs.edit().remove("tvOffSince").apply();
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        long since = prefs.getInt("tvOffBoot", 0) == Check.bootCount(context) ? prefs.getLong("tvOffSince", 0) : 0;
+        if (since == 0 || LinkService.lastKeyAt > Math.max(since, 0)) {
+            prefs.edit().putLong("tvOffSince", now).putInt("tvOffBoot", Check.bootCount(context)).apply();
+            return;
+        }
+        if (now - since < TV_OFF_FOR_MS) return;
+        try {
+            SelfAdb.shell(context, "input keyevent 223");  // KEYCODE_SLEEP: never wakes a box
+            SystemClock.sleep(2000);
+        } catch (Exception e) {
+            Log.w(TAG, "the box wasn't put to sleep: " + e);
+            return;
+        }
+        if (power.isInteractive()) {
+            Log.w(TAG, "the TV is off, but the box didn't go to sleep");
+            return;
+        }
+        prefs.edit().remove("tvOffSince").apply();
+        note(prefs, "lastSleep", "The TV was off");
+        Log.i(TAG, "the TV is off and nothing is playing: put the box to sleep");
+    }
+
+    private static final int TV_ON = 0;
+    private static final int TV_STANDBY = 1;
+    private static final int TV_SILENT = -1;
+
+    /** What the TV answers now (AskTv): TV_ON, TV_STANDBY, 2 or 3 while changing, or TV_SILENT. */
+    private static int askTv(Context context, SharedPreferences prefs) throws Exception {
+        boolean debug = (context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        String test = debug ? prefs.getString("testTv", "") : "";
+        if (!test.isEmpty()) return Integer.parseInt(test);
+        String out = SelfAdb.shell(context, "CLASSPATH='" + context.getPackageCodePath() + "' app_process / "
+                + AskTv.class.getName());
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^tv (-?\\d+)").matcher(out);
+        return m.find() ? Integer.parseInt(m.group(1)) : TV_SILENT;
     }
 
     // --- one-touch play around a restart ---

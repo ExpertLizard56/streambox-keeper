@@ -68,6 +68,7 @@ public class Check extends BroadcastReceiver {
                 if (Features.on(context, Features.KEEP_SETTINGS)) KeepSettings.run(context);
                 // Also when the box came back up still offline (a restart to get back on Wi-Fi), not only from Jobs.
                 Jobs.restoreOneTouchPlay(context, prefs(context));
+                Jobs.sleepWithTv(context);
                 if (!connected(context) && Features.on(context, Features.WIFI)) rejoin(context, 0);
                 if (connected(context)) {
                     online(context, null);

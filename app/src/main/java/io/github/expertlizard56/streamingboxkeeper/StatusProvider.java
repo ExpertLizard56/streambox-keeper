@@ -15,6 +15,7 @@ import android.net.Uri;
  *   version          0.1.0
  *   lastTidy         when the last cleanup ran and what it freed, or that it didn't finish ("Not Yet" until then)
  *   lastRestart      the same for the weekly restart
+ *   lastSleep        when the box was last put to sleep because its TV was off
  *   lastAppUpdate    the last app it updated
  *   lastSettingsFix  when Keep my settings last put settings back after a firmware update, and which; empty until then
  *   wifiDrops        Wi-Fi drops in the last 7 days ("2 drops this week, longest 40 min"); empty when none
@@ -41,7 +42,7 @@ public class StatusProvider extends ContentProvider {
         SharedPreferences prefs = context.getSharedPreferences("keeper", android.content.Context.MODE_PRIVATE);
         MatrixCursor rows = new MatrixCursor(new String[] {"name", "value"});
         rows.addRow(new Object[] {"version", Jobs.installedVersion(context, context.getPackageName())});
-        for (String key : new String[] {"lastTidy", "lastRestart", "lastAppUpdate"}) {
+        for (String key : new String[] {"lastTidy", "lastRestart", "lastSleep", "lastAppUpdate"}) {
             rows.addRow(new Object[] {key, prefs.getString(key, "Not Yet")});
         }
         rows.addRow(new Object[] {"lastSettingsFix", prefs.getString("lastSettingsFix", "")});

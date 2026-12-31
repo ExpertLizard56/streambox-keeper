@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 import java.util.HashSet;
@@ -26,6 +27,8 @@ public class LinkService extends AccessibilityService {
 
     /** The TV, shared with the input panel; null until the service starts. */
     static volatile Tv tv;
+    /** When a button was last pressed on the box's remote, on the time since boot; 0 when none was seen. */
+    static volatile long lastKeyAt;
 
     private final ScheduledExecutorService timer = Executors.newScheduledThreadPool(1);
     /** What the TV shows (Tv.showing), or null if unknown. */
@@ -173,6 +176,7 @@ public class LinkService extends AccessibilityService {
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
+        lastKeyAt = SystemClock.elapsedRealtime();
         int code = event.getKeyCode();
         Activity listening = InputKeyActivity.listening();
         if (listening != null) {  // the person is adding a button: it goes to that screen, not to the box or the TV

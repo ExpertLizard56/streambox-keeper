@@ -18,6 +18,8 @@ final class Features {
     static final String CLEANUP = "cleanup";
     /** At most once a week, a restart at night if memory stays full and the TV is off (Jobs.restartIfNeeded). */
     static final String RESTART = "restart";
+    /** The box goes to sleep when its TV is off and nothing is playing (Jobs.sleepWithTv). */
+    static final String SLEEP_WITH_TV = "sleepWithTv";
     /** The apps the person listed (AppSources) kept up to date while the box sleeps. */
     static final String APP_UPDATES = "appUpdates";
     /** An app may hand StreamBox Keeper a newer version of itself to install (InstallFor): only its own update. */
@@ -27,7 +29,7 @@ final class Features {
     static final String ASSISTANT = "assistant";
     /** Box settings a firmware update reset are put back; the person's own changes are kept (KeepSettings). */
     static final String KEEP_SETTINGS = "keepSettings";
-    static final String[] ALL = {REMOTE, WIFI, CLEANUP, RESTART, APP_UPDATES, INSTALL_FOR_APPS, ASSISTANT, KEEP_SETTINGS};
+    static final String[] ALL = {REMOTE, WIFI, CLEANUP, RESTART, SLEEP_WITH_TV, APP_UPDATES, INSTALL_FOR_APPS, ASSISTANT, KEEP_SETTINGS};
 
     private Features() {
     }
