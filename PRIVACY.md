@@ -11,5 +11,7 @@ StreamBox Keeper collects nothing and sends nothing about you anywhere.
 - **Updates:** only if "Keep apps up to date" is on, it checks once a day with GitHub,
   with the links you gave it, or with aftv.news for Downloader codes, and downloads what's newer. Those sites see your
   network address, as with any download.
+- **Magisk modules:** opening that page asks GitHub for the modules' newest versions, and installing one downloads it
+  from there.
 - **Accessibility:** the remote helper is an accessibility service because that's the only way an app can see the
   remote's buttons. It doesn't read the screen or anything you type.

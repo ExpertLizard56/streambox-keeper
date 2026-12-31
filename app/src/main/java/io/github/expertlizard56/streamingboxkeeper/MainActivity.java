@@ -58,15 +58,16 @@ public class MainActivity extends Activity {
             RemoteSetup remote = allowed ? RemoteSetup.read(this) : null;
             Assistant.State assistant = allowed ? Assistant.read(this) : null;
             RemoteMic.State mic = allowed ? RemoteMic.read(this) : null;
+            boolean magisk = allowed && Modules.magisk(this);
             runOnUiThread(() -> {
                 column.removeView(loading);
-                build(debugging, allowed, remote, assistant, mic);
+                build(debugging, allowed, remote, assistant, mic, magisk);
             });
         }, "status").start();
     }
 
     private void build(boolean debugging, boolean allowed, RemoteSetup remote, Assistant.State assistant,
-            RemoteMic.State mic) {
+            RemoteMic.State mic, boolean magisk) {
         View first = null;
 
         column.addView(heading("Set up"));
@@ -170,6 +171,11 @@ public class MainActivity extends Activity {
                 "An app that asks can hand over its own new version to be installed. Only its own, signed the same way.");
         assistantFeature(assistant);
         keepSettingsFeature();
+
+        if (magisk) {
+            step(true, "Magisk modules", "See what's on this box and update the checked ones. Never by itself.", "Open",
+                    v -> startActivity(new Intent(this, ModulesActivity.class)));
+        }
 
         column.addView(heading("Last done"));
         android.content.SharedPreferences prefs = getSharedPreferences("keeper", MODE_PRIVATE);

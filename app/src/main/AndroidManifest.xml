@@ -58,6 +58,12 @@
             android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
+        <!-- Magisk modules, from the main screen on a box that has Magisk. -->
+        <activity
+            android:name=".ModulesActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
         <!-- Picking the Input button, from the main screen. -->
         <activity
             android:name=".InputKeyActivity"
