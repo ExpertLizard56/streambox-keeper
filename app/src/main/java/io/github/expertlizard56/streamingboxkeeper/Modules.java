@@ -66,9 +66,6 @@ final class Modules {
                 "kushmint/ONN4k-Dolby-Vision-FEL", "onn-dvfel-magisk-", ONN_PRO_2026, null),
         new Listed("onn_video_fix", "Video Playback Fix", "Stops the stutter that starts after about 70 minutes of video.",
                 "kushmint/ONN4k-Video-Playback-Fix", "onn-video-fix-", ONN_PRO_2026, null),
-        new Listed("onn_lossless_passthrough", "Lossless Audio",
-                "Sends TrueHD, Atmos and DTS-HD out untouched. Only for a sound system that takes them over HDMI.",
-                "kushmint/ONN4k-Lossless-Audio", "onn-lossless-passthrough-", ONN_PRO_2026, null),
         // Replaces Google Play Services and the Play Store, so it's never offered to a box that doesn't have it.
         new Listed("noogle-microg", "microG (Noogle Catfish)", "Stands in for Google Play Services. About 100 MB.",
                 "SelfRef/noogle-magisk", "noogle-microg-catfish-", ONN_PRO_2026, "Noogle microG Catfish"),
