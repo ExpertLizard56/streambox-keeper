@@ -28,12 +28,16 @@ final class Modules {
         final String version;
         final String sha256;
         final String device;
+        /** The system builds it knows, or null if it doesn't depend on the build. */
         final List<String> builds;
         /** The id of a module this one can't work without, or null. */
         final String needs;
+        /** Only an update, for a box whose module has this name (its other variants share the id), or null. */
+        final String updates;
 
         Checked(String id, String title, String about, String repo, String tag, String file, String version,
-                String sha256, String device, List<String> builds, String needs) {
+                String sha256, String device, List<String> builds, String needs,
+                String updates) {
             this.id = id;
             this.title = title;
             this.about = about;
@@ -45,6 +49,7 @@ final class Modules {
             this.device = device;
             this.builds = builds;
             this.needs = needs;
+            this.updates = updates;
         }
     }
 
@@ -56,11 +61,16 @@ final class Modules {
         new Checked("onn_dvfel", "Dolby Vision FEL", "Full picture detail from Dolby Vision profile 7 films.",
                 "kushmint/ONN4k-Dolby-Vision-FEL", "v2026.12.28.1", "onn-dvfel-magisk-2026.12.28.1.zip",
                 "2026.12.28.1", "a036cfaeed0972104f63c9eba493e8f30802f38c8f8551b41df053d04d94d646",
-                ONN_PRO_2026, ONN_BUILDS, null),
+                ONN_PRO_2026, ONN_BUILDS, null, null),
         new Checked("onn_video_fix", "Video Playback Fix", "Stops the stutter that starts after about 70 minutes of video.",
                 "kushmint/ONN4k-Video-Playback-Fix", "v1.0", "onn-video-fix-v1.0.zip",
                 "1.0", "c2a9094e47a3d03ceed299883087681dca7d2b4a4c36b834807cfa677cea1e22",
-                ONN_PRO_2026, ONN_BUILDS, null),
+                ONN_PRO_2026, ONN_BUILDS, null, null),
+        // Replaces Google Play Services and the Play Store, so it's never offered to a box that doesn't have it.
+        new Checked("noogle-microg", "microG (Noogle Catfish)", "Stands in for Google Play Services. About 100 MB.",
+                "SelfRef/noogle-magisk", "v2026.11.13", "noogle-microg-catfish-v2026.11.13.zip",
+                "2026.11.13", "0aea9ca30f8ccbfbe3ddfadcec2ac10034db5a240ea93fe88d78f525fe2e7b4e",
+                ONN_PRO_2026, null, null, "Noogle microG Catfish"),
     };
 
     /** A module on the box. */
@@ -73,7 +83,7 @@ final class Modules {
         boolean leaving;
     }
 
-    private static final int INSTALL_MS = 120_000;
+    private static final int INSTALL_MS = 300_000;
 
     private Modules() {
     }
@@ -121,15 +131,19 @@ final class Modules {
         return found;
     }
 
-    /** The checked modules made for this box model. */
-    static List<Checked> forThisBox() {
+    /** The checked modules made for this box model, given what's on it. */
+    static List<Checked> forThisBox(Map<String, OnBox> onBox) {
         List<Checked> list = new ArrayList<>();
-        for (Checked c : CHECKED) if (c.device.equals(android.os.Build.DEVICE)) list.add(c);
+        for (Checked c : CHECKED) {
+            OnBox m = onBox.get(c.id);
+            if (!c.device.equals(android.os.Build.DEVICE)) continue;
+            if (c.updates == null || (m != null && c.updates.equals(m.name))) list.add(c);
+        }
         return list;
     }
 
     static boolean knowsThisBuild(Checked c) {
-        return c.builds.contains(android.os.Build.VERSION.INCREMENTAL);
+        return c.builds == null || c.builds.contains(android.os.Build.VERSION.INCREMENTAL);
     }
 
     /** The newest release's tag on GitHub if it's newer than the checked one, else null (also when GitHub can't say). */

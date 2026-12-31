@@ -25,11 +25,11 @@ public class ModulesActivity extends Activity {
         screen = new Screen(this);
         screen.start("Magisk Modules", "Checking…");
         new Thread(() -> {
-            boolean root = read();
+            Map<String, Modules.OnBox> now = read();
             show();
-            if (!root) return;
+            if (now == null) return;
             Map<String, String> found = new HashMap<>();
-            for (Modules.Checked c : Modules.forThisBox()) {
+            for (Modules.Checked c : Modules.forThisBox(now)) {
                 String tag = Modules.newerRelease(c);
                 if (tag != null) found.put(c.id, tag);
             }
@@ -39,8 +39,8 @@ public class ModulesActivity extends Activity {
         }, "modules").start();
     }
 
-    /** Reads the box's modules for the page; false if Magisk gave no access. Not on the main thread. */
-    private boolean read() {
+    /** Reads the box's modules for the page; null if Magisk gave no access. Not on the main thread. */
+    private Map<String, Modules.OnBox> read() {
         Map<String, Modules.OnBox> now = null;
         try {
             now = Modules.onBox(this);
@@ -49,7 +49,7 @@ public class ModulesActivity extends Activity {
         }
         Map<String, Modules.OnBox> found = now;
         runOnUiThread(() -> onBox = found);
-        return found != null;
+        return found;
     }
 
     private void show() {
@@ -68,7 +68,7 @@ public class ModulesActivity extends Activity {
         }
         screen.start("Magisk Modules", "Nothing installs by itself. Only checked versions are offered, and each works "
                 + "after a restart.");
-        List<Modules.Checked> checked = Modules.forThisBox();
+        List<Modules.Checked> checked = Modules.forThisBox(onBox);
         boolean restart = false;
         for (Modules.OnBox m : onBox.values()) restart |= m.waiting || m.leaving;
         if (restart) {
