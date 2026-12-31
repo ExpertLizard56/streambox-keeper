@@ -2,75 +2,67 @@ package io.github.expertlizard56.streamingboxkeeper;
 
 import android.content.Context;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Magisk modules, on a box that already has Magisk: what's on the box, and installing the ones on CHECKED. A module
- * runs as root, so nothing here is automatic: ModulesActivity installs one only when the person presses it, and only
- * the exact file named here, by its SHA-256. A newer release waits until its code has been read and its line below is
- * changed, which reaches boxes as a StreamBox Keeper update.
+ * Magisk modules, on a box that already has Magisk: what's on the box, and installing or updating the ones on LISTED
+ * from their makers' GitHub releases. The newest version is looked up each time the page opens, so a new one needs no
+ * StreamBox Keeper update. A module runs as root, so nothing here is automatic: ModulesActivity installs one only when
+ * the person presses it, and only the file GitHub lists, by its SHA-256. The modules themselves refuse a system they
+ * don't know.
  */
 final class Modules {
 
-    /** A module whose code has been read: this one file, for these system builds of this box model. */
-    static final class Checked {
+    /** A module this page can install, for this box model. */
+    static final class Listed {
         final String id;
         final String title;
         final String about;
         final String repo;
-        final String tag;
+        /** The release file's name up to its version. */
         final String file;
-        final String version;
-        final String sha256;
         final String device;
-        /** The system builds it knows, or null if it doesn't depend on the build. */
-        final List<String> builds;
-        /** The id of a module this one can't work without, or null. */
-        final String needs;
         /** Only an update, for a box whose module has this name (its other variants share the id), or null. */
         final String updates;
 
-        Checked(String id, String title, String about, String repo, String tag, String file, String version,
-                String sha256, String device, List<String> builds, String needs,
-                String updates) {
+        Listed(String id, String title, String about, String repo, String file, String device, String updates) {
             this.id = id;
             this.title = title;
             this.about = about;
             this.repo = repo;
-            this.tag = tag;
             this.file = file;
-            this.version = version;
-            this.sha256 = sha256;
             this.device = device;
-            this.builds = builds;
-            this.needs = needs;
             this.updates = updates;
         }
     }
 
-    /** The Onn 4K Pro (2026), and its builds these modules know: Canada, then the US. */
-    private static final String ONN_PRO_2026 = "jarvis2";
-    private static final List<String> ONN_BUILDS = Arrays.asList("15016191", "15640252");
+    /** A module's newest release on GitHub. */
+    static final class Release {
+        String version;
+        String url;
+        String sha256;
+    }
 
-    static final Checked[] CHECKED = {
-        new Checked("onn_dvfel", "Dolby Vision FEL", "Full picture detail from Dolby Vision profile 7 films.",
-                "kushmint/ONN4k-Dolby-Vision-FEL", "v2026.12.28.1", "onn-dvfel-magisk-2026.12.28.1.zip",
-                "2026.12.28.1", "a036cfaeed0972104f63c9eba493e8f30802f38c8f8551b41df053d04d94d646",
-                ONN_PRO_2026, ONN_BUILDS, null, null),
-        new Checked("onn_video_fix", "Video Playback Fix", "Stops the stutter that starts after about 70 minutes of video.",
-                "kushmint/ONN4k-Video-Playback-Fix", "v1.0", "onn-video-fix-v1.0.zip",
-                "1.0", "c2a9094e47a3d03ceed299883087681dca7d2b4a4c36b834807cfa677cea1e22",
-                ONN_PRO_2026, ONN_BUILDS, null, null),
+    /** The Onn 4K Pro (2026). */
+    private static final String ONN_PRO_2026 = "jarvis2";
+
+    private static final Listed[] LISTED = {
+        new Listed("onn_dvfel", "Dolby Vision FEL", "Full picture detail from Dolby Vision profile 7 films.",
+                "kushmint/ONN4k-Dolby-Vision-FEL", "onn-dvfel-magisk-", ONN_PRO_2026, null),
+        new Listed("onn_video_fix", "Video Playback Fix", "Stops the stutter that starts after about 70 minutes of video.",
+                "kushmint/ONN4k-Video-Playback-Fix", "onn-video-fix-", ONN_PRO_2026, null),
         // Replaces Google Play Services and the Play Store, so it's never offered to a box that doesn't have it.
-        new Checked("noogle-microg", "microG (Noogle Catfish)", "Stands in for Google Play Services. About 100 MB.",
-                "SelfRef/noogle-magisk", "v2026.11.13", "noogle-microg-catfish-v2026.11.13.zip",
-                "2026.11.13", "0aea9ca30f8ccbfbe3ddfadcec2ac10034db5a240ea93fe88d78f525fe2e7b4e",
-                ONN_PRO_2026, null, null, "Noogle microG Catfish"),
+        new Listed("noogle-microg", "microG (Noogle Catfish)", "Stands in for Google Play Services. About 100 MB.",
+                "SelfRef/noogle-magisk", "noogle-microg-catfish-", ONN_PRO_2026, "Noogle microG Catfish"),
     };
 
     /** A module on the box. */
@@ -131,10 +123,10 @@ final class Modules {
         return found;
     }
 
-    /** The checked modules made for this box model, given what's on it. */
-    static List<Checked> forThisBox(Map<String, OnBox> onBox) {
-        List<Checked> list = new ArrayList<>();
-        for (Checked c : CHECKED) {
+    /** The listed modules made for this box model, given what's on it. */
+    static List<Listed> forThisBox(Map<String, OnBox> onBox) {
+        List<Listed> list = new ArrayList<>();
+        for (Listed c : LISTED) {
             OnBox m = onBox.get(c.id);
             if (!c.device.equals(android.os.Build.DEVICE)) continue;
             if (c.updates == null || (m != null && c.updates.equals(m.name))) list.add(c);
@@ -142,40 +134,59 @@ final class Modules {
         return list;
     }
 
-    static boolean knowsThisBuild(Checked c) {
-        return c.builds == null || c.builds.contains(android.os.Build.VERSION.INCREMENTAL);
-    }
-
-    /** The newest release's tag on GitHub if it's newer than the checked one, else null (also when GitHub can't say). */
-    static String newerRelease(Checked c) {
-        try {
-            String tag = new JSONObject(Jobs.get("https://api.github.com/repos/" + c.repo + "/releases/latest"))
-                    .getString("tag_name");
-            return Jobs.compare(tag, c.version) > 0 ? tag : null;
-        } catch (Exception e) {
-            return null;
+    /** The module's newest release; throws if GitHub can't be reached or doesn't give the file and its SHA-256. */
+    static Release newest(Listed c) throws Exception {
+        JSONObject release = new JSONObject(Jobs.get("https://api.github.com/repos/" + c.repo + "/releases/latest"));
+        JSONArray assets = release.getJSONArray("assets");
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.getJSONObject(i);
+            String name = asset.getString("name");
+            String digest = asset.optString("digest", "");
+            // Only the version may follow the name: other variants' names can start the same way.
+            if (!name.startsWith(c.file) || !name.substring(c.file.length()).matches("v?[0-9][0-9.]*\\.zip")
+                    || !digest.matches("sha256:[0-9a-f]{64}")) {
+                continue;
+            }
+            Release r = new Release();
+            r.version = name.substring(c.file.length(), name.length() - ".zip".length()).replaceFirst("^v", "");
+            r.url = asset.getString("browser_download_url");
+            r.sha256 = digest.substring("sha256:".length());
+            return r;
         }
+        throw new java.io.IOException("no file for it in " + release.optString("tag_name"));
     }
 
     /**
-     * Downloads the checked file and has Magisk install it; it runs from the next restart. Root copies it to its own
-     * folder first and checks that copy, so what's installed is what was checked. Throws with what went wrong.
+     * Downloads the release and has Magisk install it; it runs from the next restart. Root copies it to its own
+     * folder first and checks that copy, so what's installed is the file GitHub lists. Throws with what went wrong.
      */
-    static void install(Context context, Checked c) throws Exception {
+    static void install(Context context, Listed c, Release r) throws Exception {
         File zip = new File(context.getCacheDir(), "module.zip");
         try {
-            Jobs.download("https://github.com/" + c.repo + "/releases/download/" + c.tag + "/" + c.file, zip);
-            if (!Updater.sha256(zip).equalsIgnoreCase(c.sha256)) {
-                throw new java.io.IOException("the download isn't the file that was checked");
+            Jobs.download(r.url, zip);
+            if (!Updater.sha256(zip).equalsIgnoreCase(r.sha256)) {
+                throw new java.io.IOException("the download doesn't match the file on GitHub");
             }
+            if (!isModule(zip, c)) throw new java.io.IOException("the download is a different module");
             String copy = "/data/adb/streambox-keeper-module.zip";
             String out = Core.adbShell(SelfAdb.keyDir(context), "127.0.0.1", 5555, "su -c 'cp " + zip.getPath() + " "
-                    + copy + " && echo \"" + c.sha256 + "  " + copy + "\" | sha256sum -c - && magisk --install-module "
+                    + copy + " && echo \"" + r.sha256 + "  " + copy + "\" | sha256sum -c - && magisk --install-module "
                     + copy + " && echo keeper=installed; rm -f " + copy + "'", INSTALL_MS);
             android.util.Log.i("Modules", c.id + ": " + out.trim());
             if (!out.contains("keeper=installed")) throw new java.io.IOException(reason(out));
         } finally {
             zip.delete();
+        }
+    }
+
+    /** Whether the file says it's this module, and the same variant of it. */
+    private static boolean isModule(File file, Listed c) throws Exception {
+        try (ZipFile zip = new ZipFile(file)) {
+            ZipEntry entry = zip.getEntry("module.prop");
+            if (entry == null) return false;
+            List<String> lines = Arrays.asList(new String(Streams.readAll(zip.getInputStream(entry)),
+                    StandardCharsets.UTF_8).split("\\s*\\n"));
+            return lines.contains("id=" + c.id) && (c.updates == null || lines.contains("name=" + c.updates));
         }
     }
 

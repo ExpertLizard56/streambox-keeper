@@ -8,13 +8,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Magisk modules (Modules): what's on the box, installing or updating a checked one, and the restart it needs. */
+/** Magisk modules (Modules): what's on the box, installing or updating a listed one, and the restart it needs. */
 public class ModulesActivity extends Activity {
 
     private Screen screen;
     private Map<String, Modules.OnBox> onBox;
-    /** Newer releases that haven't been checked, by module id. */
-    private final Map<String, String> newer = new HashMap<>();
+    /** The newest releases by module id; null for one GitHub couldn't say. */
+    private final Map<String, Modules.Release> newest = new HashMap<>();
     /** What the last install said, by module id. */
     private final Map<String, String> said = new HashMap<>();
     private boolean busy;
@@ -28,13 +28,16 @@ public class ModulesActivity extends Activity {
             Map<String, Modules.OnBox> now = read();
             show();
             if (now == null) return;
-            Map<String, String> found = new HashMap<>();
-            for (Modules.Checked c : Modules.forThisBox(now)) {
-                String tag = Modules.newerRelease(c);
-                if (tag != null) found.put(c.id, tag);
+            for (Modules.Listed c : Modules.forThisBox(now)) {
+                Modules.Release r = null;
+                try {
+                    r = Modules.newest(c);
+                } catch (Exception e) {
+                    android.util.Log.w("Modules", c.id + ": " + e.getMessage());
+                }
+                Modules.Release release = r;
+                runOnUiThread(() -> newest.put(c.id, release));
             }
-            if (found.isEmpty()) return;
-            runOnUiThread(() -> newer.putAll(found));
             show();
         }, "modules").start();
     }
@@ -66,25 +69,25 @@ public class ModulesActivity extends Activity {
                     + "then open this page again.");
             return;
         }
-        screen.start("Magisk Modules", "Nothing installs by itself. Only checked versions are offered, and each works "
+        screen.start("Magisk Modules", "Nothing installs by itself. Each comes from its maker's GitHub page and works "
                 + "after a restart.");
-        List<Modules.Checked> checked = Modules.forThisBox(onBox);
+        List<Modules.Listed> listed = Modules.forThisBox(onBox);
         boolean restart = false;
         for (Modules.OnBox m : onBox.values()) restart |= m.waiting || m.leaving;
         if (restart) {
             tag(screen.card("Restart Now", "A module change is waiting for a restart.", null, v -> askRestart()),
                     "restart", keep);
         }
-        for (Modules.Checked c : checked) {
+        for (Modules.Listed c : listed) {
             Modules.OnBox m = onBox.get(c.id);
             boolean install = canInstall(c, m);
             tag(screen.card(c.title, c.about + "\n" + versions(c, m), status(c, m, install),
                     install ? v -> ask(c, m != null) : null), c.id, keep);
         }
         for (Map.Entry<String, Modules.OnBox> e : onBox.entrySet()) {
-            boolean listed = false;
-            for (Modules.Checked c : checked) listed |= c.id.equals(e.getKey());
-            if (listed) continue;
+            boolean shown = false;
+            for (Modules.Listed c : listed) shown |= c.id.equals(e.getKey());
+            if (shown) continue;
             Modules.OnBox m = e.getValue();
             screen.card(m.name == null ? e.getKey() : m.name, "Installed: " + m.version + ". Not updated from here.",
                     state(m), null);
@@ -100,27 +103,22 @@ public class ModulesActivity extends Activity {
         if (id.equals(keep)) card.requestFocus();
     }
 
-    private boolean canInstall(Modules.Checked c, Modules.OnBox m) {
-        return Modules.knowsThisBuild(c) && (c.needs == null || onBox.containsKey(c.needs))
-                && (m == null || (!m.leaving && Jobs.compare(m.version, c.version) < 0));
+    private boolean canInstall(Modules.Listed c, Modules.OnBox m) {
+        Modules.Release r = newest.get(c.id);
+        return r != null && (m == null || (!m.leaving && Jobs.compare(m.version, r.version) < 0));
     }
 
-    private String versions(Modules.Checked c, Modules.OnBox m) {
-        String unchecked = newer.get(c.id);
-        return "Installed: " + (m == null ? "none" : m.version) + ". Newest checked: " + c.version + "."
-                + (unchecked == null ? "" : " " + unchecked + " is out, not checked yet.");
+    private String versions(Modules.Listed c, Modules.OnBox m) {
+        Modules.Release r = newest.get(c.id);
+        return "Installed: " + (m == null ? "none" : m.version) + "." + (r == null ? "" : " Newest: " + r.version + ".");
     }
 
-    private String status(Modules.Checked c, Modules.OnBox m, boolean install) {
+    private String status(Modules.Listed c, Modules.OnBox m, boolean install) {
         if (said.containsKey(c.id)) return said.get(c.id);
         String state = m == null ? null : state(m);
         if (state != null && !install) return state;
-        if (!Modules.knowsThisBuild(c)) return "Not made for this box's system version.";
-        if (c.needs != null && !onBox.containsKey(c.needs)) {
-            String first = c.needs;
-            for (Modules.Checked other : Modules.CHECKED) if (other.id.equals(c.needs)) first = other.title;
-            return "Needs " + first + " first.";
-        }
+        if (!newest.containsKey(c.id)) return "Checking for the newest version…";
+        if (newest.get(c.id) == null) return "Couldn't check for the newest version. Open this page again to retry.";
         if (install) return m == null ? "Press OK to install." : "Press OK to update.";
         return "Up to date.";
     }
@@ -132,18 +130,19 @@ public class ModulesActivity extends Activity {
         return null;
     }
 
-    private void ask(Modules.Checked c, boolean update) {
+    private void ask(Modules.Listed c, boolean update) {
         if (busy) return;
+        Modules.Release r = newest.get(c.id);
         new AlertDialog.Builder(this)
                 .setTitle((update ? "Update " : "Install ") + c.title + "?")
-                .setMessage("Version " + c.version + " from github.com/" + c.repo + ". It runs with full access to the box, "
+                .setMessage("Version " + r.version + " from github.com/" + c.repo + ". It runs with full access to the box, "
                         + "after the next restart.")
-                .setPositiveButton(update ? "Update" : "Install", (d, w) -> install(c))
+                .setPositiveButton(update ? "Update" : "Install", (d, w) -> install(c, r))
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void install(Modules.Checked c) {
+    private void install(Modules.Listed c, Modules.Release r) {
         if (busy) return;
         busy = true;
         said.put(c.id, "Installing…");
@@ -151,7 +150,7 @@ public class ModulesActivity extends Activity {
         new Thread(() -> {
             String failed = null;
             try {
-                Modules.install(this, c);
+                Modules.install(this, c, r);
             } catch (Exception e) {
                 failed = "Not installed: " + e.getMessage();
             }

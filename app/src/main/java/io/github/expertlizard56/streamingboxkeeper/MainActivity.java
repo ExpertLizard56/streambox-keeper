@@ -173,7 +173,7 @@ public class MainActivity extends Activity {
         keepSettingsFeature();
 
         if (magisk) {
-            step(true, "Magisk modules", "See what's on this box and update the checked ones. Never by itself.", "Open",
+            step(true, "Magisk modules", "See what's on this box, install or update them. Never by itself.", "Open",
                     v -> startActivity(new Intent(this, ModulesActivity.class)));
         }
 

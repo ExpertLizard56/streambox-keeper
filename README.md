@@ -33,8 +33,8 @@ the box while it sleeps.
   the list by themselves when they're on the box (take one off and it stays off). Its own updates install right away;
   switch app updates on to get them.
 - **Magisk modules (only on a box that already has Magisk).** Shows the modules on the box and installs or updates the
-  ones on its list when you press OK, never by itself. The list has modules for the Onn 4K Pro (2026), each one exact
-  file that has been checked. It doesn't root a box. The modules are other people's work: install them at your own risk.
+  ones on its list when you press OK, never by itself. The list has modules for the Onn 4K Pro (2026), each one the
+  newest from its maker's GitHub page. It doesn't root a box. The modules are other people's work: install them at your own risk.
 
 Every feature has its own switch on the app's screen. Nothing happens on screen while you're watching.
 
