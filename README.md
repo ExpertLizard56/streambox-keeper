@@ -12,8 +12,9 @@ the box while it sleeps.
   them, with the one you're on highlighted. Pick one with OK; Back takes you back where you were.
 - **Back on Wi-Fi after a drop.** Some boxes don't rejoin Wi-Fi by themselves while they sleep, so after a router
   restart they stay offline until someone wakes them. StreamBox Keeper rejoins within 5 minutes, screen off.
-- **Nightly cleanup.** Closes background apps at night while the box sleeps, so it stays quick.
-- **Weekly restart when needed.** At night, only if memory stays full after the cleanup, and never while the TV
+- **Nightly cleanup.** Closes background apps once a day, after 3 AM when the box has been asleep for 30 minutes, so it
+  stays quick. If it doesn't finish it tries again, and the Upkeep page says so.
+- **Weekly restart when needed.** After 3 AM while the box sleeps, only if memory is full, and never while the TV
   is on.
 - **Google Assistant off (optional).** The remote's mic button stops starting Google Assistant, while voice search in
   apps keeps the mic. Switched back on any time; if the mic then sends no sound at all, pair the remote again
