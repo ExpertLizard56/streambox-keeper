@@ -40,7 +40,7 @@
         android:banner="@drawable/banner"
         android:usesCleartextTraffic="true">
 
-        <!-- The home screen tile: set-up steps, the feature switches, what was last done. -->
+        <!-- The home screen tile: what needs setting up, and a card for each page. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -52,25 +52,46 @@
             </intent-filter>
         </activity>
 
-        <!-- The apps kept up to date, from the main screen. -->
+        <!-- The pages behind the home page's cards. -->
+        <activity
+            android:name=".RemoteActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <activity
+            android:name=".UpkeepActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <activity
+            android:name=".BoxActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <activity
+            android:name=".AboutActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- The apps kept up to date, from the home page. -->
         <activity
             android:name=".AppsActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
-        <!-- Magisk modules, from the main screen on a box that has Magisk. -->
+        <!-- Magisk modules, from the home page on a box that has Magisk. -->
         <activity
             android:name=".ModulesActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
-        <!-- Picking the Input button, from the main screen. -->
+        <!-- Picking the Input button, from TV & Remote. -->
         <activity
             android:name=".InputKeyActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
-        <!-- Disable remote buttons, from the main screen. -->
+        <!-- Disable remote buttons, from TV & Remote. -->
         <activity
             android:name=".BlockedKeysActivity"
             android:exported="false"
@@ -82,7 +103,7 @@
             android:authorities="io.github.expertlizard56.streamingboxkeeper.status"
             android:exported="true" />
 
-        <!-- Finding and picking the TV, from the main screen. -->
+        <!-- Finding and picking the TV, from TV & Remote. -->
         <activity
             android:name=".SetupActivity"
             android:exported="false"

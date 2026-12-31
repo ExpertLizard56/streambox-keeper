@@ -5,44 +5,28 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.text.InputType;
-import android.util.TypedValue;
-import android.view.Gravity;
-import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * The apps kept up to date (AppSources): each with where its updates come from and what the last look found. OK on
+ * The apps kept up to date (AppSources): the switch for it, then each with where its updates come from and what the last look found. OK on
  * one: change its link or stop updating it. "Add an app": pick one of the box's apps, then say where its updates come
  * from (a GitHub page or a direct .apk link; the known ones are filled in).
  */
 public class AppsActivity extends Activity {
 
-    private LinearLayout column;
+    private Screen screen;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {0xFF161B22, 0xFF0B0E12}));
-        column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(64), dp(40), dp(64), dp(40));
-        scroll.addView(column);
-        setContentView(scroll);
+        screen = new Screen(this);
     }
 
     @Override
@@ -52,24 +36,24 @@ public class AppsActivity extends Activity {
     }
 
     private void build() {
-        column.removeAllViews();
-        TextView title = text("Apps To Keep Updated", 34, Color.WHITE);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        column.addView(title);
-        TextView about = text(Features.on(this, Features.APP_UPDATES)
-                ? "Checked once a day; an update installs when its app isn't on screen or playing sound."
-                : "App updates are switched off on the main screen: nothing here is checked until they're on.", 16, 0x99FFFFFF);
-        about.setPadding(0, dp(6), 0, dp(24));
-        column.addView(about);
-        View first = null;
+        String last = getSharedPreferences("keeper", MODE_PRIVATE).getString("lastAppUpdate", "Not Yet");
+        boolean on = Features.on(this, Features.APP_UPDATES);
+        screen.start("Apps To Keep Updated", "Press OK on an app to change where its updates come from, or to stop them.");
+        screen.toggle("Keep apps up to date", "Checked once a day. An update installs when its app isn't on screen or playing"
+                + " sound.", on ? "Last: " + last : "Nothing here is checked while this is off", on, now -> {
+                    Features.set(this, Features.APP_UPDATES, now);
+                    build();
+                });
         for (AppSources.App app : AppSources.load(this)) {
-            View row = row(AppSources.label(this, app.pkg), app.source, AppSources.status(this, app.pkg),
+            screen.card(AppSources.label(this, app.pkg), app.source, AppSources.status(this, app.pkg),
                     v -> changeOrRemove(app));
-            if (first == null) first = row;
         }
-        View add = row("+  Add an app", "Any app on this box: from its Downloader code, its GitHub page, or a link to its .apk", null,
-                v -> pickApp());
-        (first != null ? first : add).requestFocus();
+        screen.card("+  Add an app", "Any app on this box: from its Downloader code, its GitHub page, or a link to its .apk",
+                null, v -> pickApp());
+        screen.toggle("Let apps update themselves through Keeper", "An app that asks can hand over its own new version to be"
+                + " installed. Only its own, signed the same way.", null, Features.on(this, Features.INSTALL_FOR_APPS),
+                now -> Features.set(this, Features.INSTALL_FOR_APPS, now));
+        screen.settle();
     }
 
     private void changeOrRemove(AppSources.App app) {
@@ -164,46 +148,6 @@ public class AppsActivity extends Activity {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
-    }
-
-    private View row(String title, String detail, String status, View.OnClickListener onClick) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(dp(24), dp(16), dp(24), dp(16));
-        row.setFocusable(true);
-        row.setBackground(background());
-        row.setOnClickListener(onClick);
-        row.addView(text(title, 22, Color.WHITE));
-        row.addView(text(detail, 15, 0x99FFFFFF));
-        if (status != null) row.addView(text(status, 15, 0xFF8AB4F8));
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        size.bottomMargin = dp(12);
-        column.addView(row, size);
-        return row;
-    }
-
-    private StateListDrawable background() {
-        GradientDrawable focused = new GradientDrawable();
-        focused.setCornerRadius(dp(16));
-        focused.setColor(0xFF2A3340);
-        focused.setStroke(dp(3), Color.WHITE);
-        GradientDrawable normal = new GradientDrawable();
-        normal.setCornerRadius(dp(16));
-        normal.setColor(0xFF1C222B);
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[] {android.R.attr.state_focused}, focused);
-        states.addState(new int[0], normal);
-        return states;
-    }
-
-    private TextView text(String s, int sp, int color) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        t.setTextColor(color);
-        t.setGravity(Gravity.START);
-        return t;
     }
 
     private int dp(int v) {

@@ -8,7 +8,7 @@ import java.util.List;
 /**
  * Which TV this box is plugged into, for when TvFinder can't tell alone (several TVs on the network): lists the TVs it
  * finds and saves the one picked. Needs the box's system access for the HDMI port, so it offers that first (the box
- * asks once, "Allow USB debugging?"). Opened from the main screen's "Your TV" step.
+ * asks once, "Allow USB debugging?"). Opened from the home page's step or TV & Remote.
  */
 public class SetupActivity extends Activity {
 

@@ -19,7 +19,7 @@ the box while it sleeps.
   apps keeps the mic. Switched back on any time; if the mic then sends no sound at all, pair the remote again
   (Settings > Remotes & Accessories).
 - **Remote mic check.** If the remote's buttons work but Google TV never set up its mic (so voice search hears
-  nothing), the app's screen says so and how to fix it: forget the remote and pair it again.
+  nothing), the app's home page says so and how to fix it: forget the remote and pair it again.
 - **Keep my settings (optional).** After a system update, puts back the box settings it reset (frame rate
   matching, HDR output, screen saver, home screen, the TV remote helper) to what you had, and turns back off
   any app you'd turned off that the update turned back on. Changes you make yourself
@@ -37,7 +37,7 @@ the box while it sleeps.
   already. It always gets the newest release. It doesn't root a box. The modules are other people's work, nobody checks
   them for you, and a bad one can stop a box from starting: install them at your own risk.
 
-Every feature has its own switch on the app's screen. Nothing happens on screen while you're watching.
+Every feature has its own switch in the app. Nothing happens on screen while you're watching.
 
 ## What it needs
 
@@ -47,14 +47,14 @@ Every feature has its own switch on the app's screen. Nothing happens on screen 
   - Fire TV: Settings > My Fire TV > Developer options > ADB debugging: **On**. The TV asks once to allow the box.
 - **Network debugging on the box.** StreamBox Keeper uses the box's own debugging connection to do what normal apps
   can't (rejoin Wi-Fi while asleep, install updates, read which HDMI port it's on). It only ever connects to the box
-  itself. The app's screen walks you through it.
+  itself. The app's home page walks you through it.
 
 ## Install
 
 1. On the box, install **Downloader** (by AFTVnews) from the Play Store.
 2. In Downloader, open the newest `streambox-keeper-<version>.apk` from this page's
    [Releases](https://github.com/ExpertLizard56/streambox-keeper/releases), and install it.
-3. Open **StreamBox Keeper** from your apps and follow its three set-up steps.
+3. Open **StreamBox Keeper** from your apps and follow the set-up steps at the top.
 
 ## Privacy
 
