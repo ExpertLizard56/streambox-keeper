@@ -62,6 +62,7 @@ public class Check extends BroadcastReceiver {
         awake.acquire(10 * 60 * 1000);  // a download and an install fit easily
         new Thread(() -> {
             try {
+                Jobs.watchSleep(context);
                 forgetOldDrops(prefs(context));
                 // First, so settings a firmware update reset are back before anything else runs (KeepSettings).
                 if (Features.on(context, Features.KEEP_SETTINGS)) KeepSettings.run(context);
@@ -74,7 +75,7 @@ public class Check extends BroadcastReceiver {
                     // a system update can undo either (Assistant).
                     if (Features.on(context, Features.ASSISTANT)) Assistant.keepOff(context);
                     updateDaily(context);
-                    Jobs.run(context, false);
+                    Jobs.run(context);
                 }
             } finally {
                 if (awake.isHeld()) awake.release();
@@ -176,7 +177,7 @@ public class Check extends BroadcastReceiver {
                 .putLong("offlineEarlier", outage.earlier).putLong("offlineSoFar", outage.soFar);
     }
 
-    private static int bootCount(Context context) {
+    static int bootCount(Context context) {
         return Settings.Global.getInt(context.getContentResolver(), Settings.Global.BOOT_COUNT, 0);
     }
 

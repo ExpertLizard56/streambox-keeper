@@ -13,7 +13,7 @@ import android.net.Uri;
  * private in it: the version, what was last done and how the TV remote is.
  *   name             value
  *   version          0.1.0
- *   lastTidy         when the last cleanup ran and what it freed ("Not Yet" until then)
+ *   lastTidy         when the last cleanup ran and what it freed, or that it didn't finish ("Not Yet" until then)
  *   lastRestart      the same for the weekly restart
  *   lastAppUpdate    the last app it updated
  *   lastSettingsFix  when Keep my settings last put settings back after a firmware update, and which; empty until then

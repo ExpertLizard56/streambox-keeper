@@ -11,8 +11,8 @@ public class UpkeepActivity extends Page {
         feature(Features.WIFI, "Back on Wi-Fi after a drop",
                 "Rejoins within 5 minutes. If that fails: Wi-Fi off and on, then one restart while the TV is off.",
                 "Last: " + note("lastRejoin"));
-        feature(Features.CLEANUP, "Nightly cleanup", "Closes background apps at night.", "Last: " + note("lastTidy"));
-        feature(Features.RESTART, "Weekly restart when needed", "At night, only if memory stays full and the TV is off.",
+        feature(Features.CLEANUP, "Nightly cleanup", "Closes background apps after 3 AM, once the box has slept 30 minutes.", "Last: " + note("lastTidy"));
+        feature(Features.RESTART, "Weekly restart when needed", "After 3 AM while the box sleeps, only if memory is full and the TV is off.",
                 "Last: " + note("lastRestart"));
         screen.settle();
     }

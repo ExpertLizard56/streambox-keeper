@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Log;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -21,46 +22,58 @@ import org.json.JSONObject;
  *  - App updates (off until switched on): once a day, the apps the person listed (AppSources: a GitHub page or a
  *    direct .apk link each), installed when the app isn't in use (on screen or playing sound) or the box sleeps.
  *    Android refuses one signed by anyone else.
- *  - Cleanup: once a night, 3-6 AM, asleep: close the background apps (am kill-all). After days on, a box can have
- *    hundreds of MB in swap and playback stutters; this frees most of it.
- *  - Restart: at most once a week, after that night's cleanup, if swap is still over 250 MB, asleep, and the TV isn't
- *    on (asked over HDMI-CEC). Check's Back on Wi-Fi after a drop uses the same quiet restart. One-touch play is switched off for the restart, so the box coming back up doesn't turn
- *    the TV on, and switched back on afterwards if it was on.
+ *  - Cleanup: once a day, the first time after 3 AM that the box has been asleep for half an hour: close the background
+ *    apps (am kill-all). After days on, a box can have hundreds of MB in swap and playback stutters; this frees most of
+ *    it. It counts as done only once its result is read; until then it's tried again, up to 3 times.
+ *  - Restart: at most once a week, at the same hour, if swap is over 250 MB (read then, after that night's cleanup when
+ *    there is one, but not depending on it) and the TV isn't on (asked over HDMI-CEC). Check's Back on Wi-Fi after a
+ *    drop uses the same quiet restart. One-touch play is switched off for the restart, so the box coming back up doesn't
+ *    turn the TV on, and switched back on afterwards if it was on.
  * Everything goes through SelfAdb (the box's own system), allowed once on the box.
  */
 final class Jobs {
 
     private static final String TAG = "BoxKeeper";
     private static final int NIGHT_FROM = 3;
-    private static final int NIGHT_TO = 6;
+    private static final long ASLEEP_FOR_MS = 30 * 60 * 1000L;
     private static final long HOUR_MS = 60 * 60 * 1000L;
     private static final long DAY_MS = 24 * HOUR_MS;
     private static final long RESTART_AFTER_MS = 7 * DAY_MS;
     private static final long SWAP_MB_BEFORE_RESTART = 250;
+    private static final int TIDY_TRIES = 3;
+    /** The cleanup takes seconds; with no result after this long it didn't finish. */
+    private static final long TIDY_TAKES_MS = 2 * 60 * 1000L;
+
     private Jobs() {
     }
 
     /** Whatever is due now. Blocks; Check calls it in the background while the box is online. */
-    static void run(Context context, boolean force) {
+    static void run(Context context) {
         SharedPreferences prefs = context.getSharedPreferences("keeper", Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
         boolean asleep = !context.getSystemService(PowerManager.class).isInteractive();
-        boolean night = night() || force;
         restoreOneTouchPlay(context, prefs);
         if (Features.on(context, Features.APP_UPDATES)) {
-            if (due(prefs, "appsCheckedAt", DAY_MS, now, force)) {
+            if (due(prefs, "appsCheckedAt", DAY_MS, now)) {
                 SelfAdb.allowNetworkWhileAsleep(context);
                 AppSources.findUpdates(context);
             }
             AppSources.installPending(context, asleep);
         }
-        long tidiedAt = prefs.getLong("tidiedAt", 0);
-        // A cleanup that never wrote its result isn't asked about for ever (each look opens the box's ADB).
-        if (tidiedAt > prefs.getLong("swapAfterTidyAt", 0) && now - tidiedAt < HOUR_MS) readTidy(context, prefs);
-        if (Features.on(context, Features.CLEANUP) && asleep && night && due(prefs, "tidiedAt", 20 * HOUR_MS, now, force)) {
-            tidy(context, prefs);
+        readTidy(context, prefs, now);
+        if (!asleep || asleepFor(context, prefs) < ASLEEP_FOR_MS) return;
+        long night = nightStart(now);
+        if (Features.on(context, Features.CLEANUP) && prefs.getLong("swapAfterTidyAt", 0) < night) {
+            if (tidyWaiting(prefs)) return;
+            if (triesSince(prefs, night) < TIDY_TRIES) {
+                SelfAdb.allowNetworkWhileAsleep(context);
+                tidy(context, prefs, now);
+                return;  // the restart waits for how it went
+            }
         }
-        if (Features.on(context, Features.RESTART) && asleep && night) restartIfNeeded(context, prefs, now, force);
+        if (Features.on(context, Features.RESTART) && prefs.getLong("restartCheckedAt", 0) < night) {
+            restartIfNeeded(context, prefs, now, false);
+        }
     }
 
     /**
@@ -79,8 +92,8 @@ final class Jobs {
             return;
         }
         switch (job == null ? "" : job) {
-            case "tidy": prefs.edit().putLong("tidiedAt", System.currentTimeMillis()).apply(); tidy(context, prefs); break;
-            case "tidy-result": readTidy(context, prefs); break;
+            case "tidy": tidy(context, prefs, System.currentTimeMillis()); break;
+            case "tidy-result": readTidy(context, prefs, System.currentTimeMillis()); break;
             case "apps": AppSources.findUpdates(context); AppSources.installPending(context, false); break;
             case "detect": detect(context); break;
             case "update": Updater.check(context); break;
@@ -136,13 +149,39 @@ final class Jobs {
         }
     }
 
-    private static boolean night() {
-        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        return hour >= NIGHT_FROM && hour < NIGHT_TO;
+    /** The last 3 AM: what ran since then has had its turn until the next one. */
+    private static long nightStart(long now) {
+        Calendar start = Calendar.getInstance();
+        start.setTimeInMillis(now);
+        if (start.get(Calendar.HOUR_OF_DAY) < NIGHT_FROM) start.add(Calendar.DAY_OF_MONTH, -1);
+        start.set(Calendar.HOUR_OF_DAY, NIGHT_FROM);
+        start.set(Calendar.MINUTE, 0);
+        start.set(Calendar.SECOND, 0);
+        start.set(Calendar.MILLISECOND, 0);
+        return start.getTimeInMillis();
     }
 
-    private static boolean due(SharedPreferences prefs, String key, long every, long now, boolean force) {
-        if (!force && now - prefs.getLong(key, 0) < every) return false;
+    /**
+     * Every check, online or not, before anything else: remembers since when the box has been found asleep. On the time
+     * since boot (with the boot it belongs to), since the box's clock can be wrong after a restart.
+     */
+    static void watchSleep(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences("keeper", Context.MODE_PRIVATE);
+        if (context.getSystemService(PowerManager.class).isInteractive()) {
+            if (prefs.contains("asleepSince")) prefs.edit().remove("asleepSince").apply();
+        } else if (!prefs.contains("asleepSince") || prefs.getInt("asleepBoot", 0) != Check.bootCount(context)) {
+            prefs.edit().putLong("asleepSince", SystemClock.elapsedRealtime())
+                    .putInt("asleepBoot", Check.bootCount(context)).apply();
+        }
+    }
+
+    private static long asleepFor(Context context, SharedPreferences prefs) {
+        if (!prefs.contains("asleepSince") || prefs.getInt("asleepBoot", 0) != Check.bootCount(context)) return 0;
+        return SystemClock.elapsedRealtime() - prefs.getLong("asleepSince", 0);
+    }
+
+    private static boolean due(SharedPreferences prefs, String key, long every, long now) {
+        if (now - prefs.getLong(key, 0) < every) return false;
         prefs.edit().putLong(key, now).apply();
         return true;
     }
@@ -174,50 +213,86 @@ final class Jobs {
 
     private static final String TIDY_RESULT = "/data/local/tmp/streambox-keeper-tidy";
 
+    /** How much is in swap, in MB. */
+    private static final String SWAP =
+            "awk '/SwapTotal/{t=$2} /SwapFree/{f=$2} END{print int((t-f)/1024)}' /proc/meminfo";
+
     /**
      * Closes the background apps. "am kill-all" can close this app too (it's a background app between checks), so
      * the whole job runs detached in the system shell and writes "swap before, swap after" (MB) to TIDY_RESULT;
-     * readTidy picks that up at the next check, which the restart then goes by.
+     * readTidy picks that up at the next check. The shell's terminal closes as soon as this returns, and the hangup
+     * would end the job before nohup got to run: so the shell ignores hangups first, which the job inherits.
      */
-    private static void tidy(Context context, SharedPreferences prefs) {
-        String swap = "awk '/SwapTotal/{t=$2} /SwapFree/{f=$2} END{print int((t-f)/1024)}' /proc/meminfo";
-        String job = "b=$(" + swap + "); am kill-all; sleep 5; a=$(" + swap + "); echo \"$b $a\" > " + TIDY_RESULT;
+    private static void tidy(Context context, SharedPreferences prefs, long now) {
+        int tries = triesSince(prefs, nightStart(now)) + 1;
+        // Written now: the cleanup can close this app before an apply() gets to the disk.
+        prefs.edit().putLong("tidiedAt", now).putInt("tidyTries", tries).putBoolean("tidyWaiting", true).commit();
+        String job = "b=$(" + SWAP + "); am kill-all; sleep 5; a=$(" + SWAP + "); echo \"$b $a\" > " + TIDY_RESULT;
         try {
-            SelfAdb.shell(context, "rm -f " + TIDY_RESULT + "; nohup sh -c '" + job.replace("'", "'\\''") + "' >/dev/null 2>&1 &");
+            SelfAdb.shell(context, "rm -f " + TIDY_RESULT + "; trap '' HUP; sh -c '" + job.replace("'", "'\\''") + "' >/dev/null 2>&1 &");
             Log.i(TAG, "closing the background apps");
         } catch (Exception e) {
             Log.w(TAG, "cleanup not started: " + e);
         }
     }
 
-    /** The last cleanup's numbers, once (then the file is removed). */
-    private static void readTidy(Context context, SharedPreferences prefs) {
+    /** Cleanups started since then, 0 if the last one is from before. */
+    private static int triesSince(SharedPreferences prefs, long since) {
+        return prefs.getLong("tidiedAt", 0) < since ? 0 : prefs.getInt("tidyTries", 0);
+    }
+
+    /** One was started, and how it went isn't known yet. */
+    private static boolean tidyWaiting(SharedPreferences prefs) {
+        return prefs.getBoolean("tidyWaiting", false);
+    }
+
+    /** How the last cleanup went, once: its numbers (then the file is removed), or that it didn't finish. */
+    private static void readTidy(Context context, SharedPreferences prefs, long now) {
+        if (!tidyWaiting(prefs)) return;
         try {
             String out = SelfAdb.shell(context, "cat " + TIDY_RESULT + " 2>/dev/null && rm -f " + TIDY_RESULT).trim();
             String[] parts = out.split("\\s+");
-            if (parts.length != 2) return;
-            long before = Long.parseLong(parts[0]);
-            long after = Long.parseLong(parts[1]);
-            prefs.edit().putLong("swapAfterTidy", after).putLong("swapAfterTidyAt", System.currentTimeMillis()).apply();
-            note(prefs, "lastTidy", Math.max(0, before - after) + " MB freed, " + after + " MB left in swap");
-            Log.i(TAG, "background apps closed: " + (before - after) + " MB back out of swap (" + after + " MB in it)");
+            if (parts.length == 2) {
+                long before = Long.parseLong(parts[0]);
+                long after = Long.parseLong(parts[1]);
+                prefs.edit().putLong("swapAfterTidyAt", now).remove("tidyWaiting").apply();
+                note(prefs, "lastTidy", Math.max(0, before - after) + " MB freed, " + after + " MB left in swap");
+                Log.i(TAG, "background apps closed: " + (before - after) + " MB back out of swap (" + after + " MB in it)");
+                return;
+            }
         } catch (Exception e) {
             Log.i(TAG, "cleanup result not read: " + e.getMessage());
         }
+        // Math.abs: a clock set back since then mustn't leave it waiting.
+        if (Math.abs(now - prefs.getLong("tidiedAt", 0)) < TIDY_TAKES_MS) return;
+        int tries = prefs.getInt("tidyTries", 0);
+        prefs.edit().remove("tidyWaiting").apply();
+        note(prefs, "lastTidy", "Didn't finish" + (tries < TIDY_TRIES ? ", will try again" : " after " + tries + " tries"));
+        Log.w(TAG, "cleanup didn't finish (try " + tries + ")");
     }
 
+    /** Restarts if swap is over the limit now. Looked at once a night, except while the TV is on: then again next check. */
     private static void restartIfNeeded(Context context, SharedPreferences prefs, long now, boolean force) {
-        boolean tidiedTonight = now - prefs.getLong("swapAfterTidyAt", 0) < 4 * HOUR_MS;
-        long swap = prefs.getLong("swapAfterTidy", 0);
-        long last = prefs.getLong("restartedAt", 0);
-        if (!force && (!tidiedTonight || swap < SWAP_MB_BEFORE_RESTART || now - last < RESTART_AFTER_MS)) return;
-        if (tvOn(context)) {
-            Log.i(TAG, "restart due, but the TV is on; not tonight");
+        if (!force && now - prefs.getLong("restartedAt", 0) < RESTART_AFTER_MS) return;
+        long swap;
+        try {
+            swap = Long.parseLong(SelfAdb.shell(context, SWAP).trim());
+        } catch (Exception e) {
+            Log.w(TAG, "swap not read, no restart now: " + e);
             return;
         }
-        prefs.edit().putLong("restartedAt", now).commit();
-        note(prefs, "lastRestart", swap + " MB in swap after the cleanup");
-        Log.i(TAG, "restarting: " + swap + " MB still in swap after the cleanup");
+        if (!force && swap < SWAP_MB_BEFORE_RESTART) {
+            Log.i(TAG, "no restart needed: " + swap + " MB in swap");
+            prefs.edit().putLong("restartCheckedAt", now).apply();
+            return;
+        }
+        if (tvOn(context)) {
+            Log.i(TAG, "restart due, but the TV is on; not now");
+            return;
+        }
+        prefs.edit().putLong("restartedAt", now).putLong("restartCheckedAt", now).commit();
+        note(prefs, "lastRestart", swap + " MB in swap");
+        Log.i(TAG, "restarting: " + swap + " MB in swap");
         try {
             oneTouchPlayOffForRestart(context, prefs);
             SelfAdb.shell(context, "reboot");
@@ -254,7 +329,7 @@ final class Jobs {
     static void restoreOneTouchPlay(Context context, SharedPreferences prefs) {
         if (!prefs.getBoolean("restoreOneTouch", false)) return;
         // After the restart's own wake-up has passed: at least two minutes into this boot.
-        if (android.os.SystemClock.elapsedRealtime() < 2 * 60 * 1000L) return;
+        if (SystemClock.elapsedRealtime() < 2 * 60 * 1000L) return;
         try {
             SelfAdb.shell(context, "cmd hdmi_control cec_setting set " + ONE_TOUCH + " 1");
             prefs.edit().remove("restoreOneTouch").apply();
