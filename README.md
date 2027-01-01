@@ -33,7 +33,8 @@ the box while nobody is using it.
 - **App updates (optional).** Keeps any app you choose up to date: give it the app's Downloader code (the numbers
   you'd type into the Downloader app), its GitHub page, or a link to its .apk. Checked once a day, installed when the
   app isn't on screen or playing sound. It only installs the same app, newer, and Android refuses an update signed by anyone else.
-  StreamBox Keeper itself, SmartTube, Moonlight and [Home Watch](https://github.com/ExpertLizard56/home-watch) go on
+  StreamBox Keeper itself, SmartTube, Moonlight, [Home Watch](https://github.com/ExpertLizard56/home-watch) and
+  the [StreamBox Home](https://github.com/ExpertLizard56/streambox-home) home screen go on
   the list by themselves when they're on the box (take one off and it stays off). Its own updates install right away;
   switch app updates on to get them.
 - **Magisk modules (only on a box that already has Magisk).** Shows the modules on the box and installs, updates,

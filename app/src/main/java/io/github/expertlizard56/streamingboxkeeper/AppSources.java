@@ -58,6 +58,7 @@ final class AppSources {
             {"com.limelight", "github.com/moonlight-stream/moonlight-android"},
             {"com.limelight.noir", "github.com/ClassicOldSong/moonlight-android"},
             {"io.github.expertlizard56.homewatch.tv", "github.com/ExpertLizard56/home-watch"},
+            {"com.gathin.tvhome", "github.com/ExpertLizard56/streambox-home"},
     };
 
     /** The known apps before 0.1.2: a box set up earlier already had the chance to list (or drop) these. */
