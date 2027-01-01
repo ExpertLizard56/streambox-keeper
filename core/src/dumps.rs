@@ -172,24 +172,43 @@ pub fn in_use(report: &str, pkg: &str, uid: i32, asleep: bool) -> bool {
 
 /// The release file for this box, as an index into `names`: an .apk named for one of its processor types (in the
 /// box's order), else a universal one, else the first that names no processor type; None if there's none.
+/// Where the release holds several versions of that file (tv-412.apk, tv-415.apk), the highest.
 pub fn apk_for(names: &[&str], abis: &[&str]) -> Option<usize> {
     let apks: Vec<usize> = (0..names.len())
         .filter(|&i| names[i].to_lowercase().ends_with(".apk"))
         .collect();
     for abi in abis {
         if let Some(&i) = apks.iter().find(|&&i| names[i].contains(abi)) {
-            return Some(i);
+            return Some(newest(names, &apks, i));
         }
     }
     if let Some(&i) = apks
         .iter()
         .find(|&&i| names[i].to_lowercase().contains("universal"))
     {
-        return Some(i);
+        return Some(newest(names, &apks, i));
     }
     let others = ["arm64", "armeabi", "x86", "mips"];
-    apks.into_iter()
-        .find(|&i| !others.iter().any(|o| names[i].contains(o)))
+    apks.iter()
+        .find(|&&i| !others.iter().any(|o| names[i].contains(o)))
+        .map(|&i| newest(names, &apks, i))
+}
+
+/// The highest version of the file `first`: among the names that differ from it only in their numbers.
+fn newest(names: &[&str], apks: &[usize], first: usize) -> usize {
+    let words = |i: usize| {
+        names[i]
+            .split(|c: char| c.is_ascii_digit() || c == '.')
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+    };
+    apks.iter().fold(first, |best, &i| {
+        if words(i) == words(first) && compare(names[i], names[best]) > 0 {
+            i
+        } else {
+            best
+        }
+    })
 }
 
 /// Compares the first run of numbers in each, like 31.0 vs v30.5: negative, zero or positive.

@@ -22,7 +22,8 @@ import org.json.JSONObject;
 
 /**
  * The apps the person keeps up to date (Features.APP_UPDATES), each with where its updates come from: a GitHub page
- * (github.com/owner/repo, its newest release), a direct link to an .apk, or a Downloader code (the numbers people type
+ * (github.com/owner/repo, its newest release, or .../releases/tag/x for that one release, for a page that holds several
+ * apps with a release each and puts new files in it), a direct link to an .apk, or a Downloader code (the numbers people type
  * into the Downloader app; aftv.news/<code> names the link, looked up again at every check). Once a day each source is looked at; a file
  * is only installed if it's the same app (its package name, read from the download) and a higher version than the one
  * on the box. Android also refuses an update signed by anyone else, so a wrong link can't swap an app for another.
@@ -38,6 +39,8 @@ final class AppSources {
     /** On a Downloader code's page, the link it sends to. */
     private static final Pattern CODE_TARGET = Pattern.compile("to:\\s*<a href=\"([^\"]+)\"");
     private static final Pattern GITHUB = Pattern.compile("(?i)(?:https?://)?(?:www\\.)?github\\.com/([\\w.-]+)/([\\w.-]+)");
+    /** In a GitHub link: the one release it names. */
+    private static final Pattern RELEASE = Pattern.compile("(?i)/releases/tag/([^/?#\\s]+)");
 
     /** One kept-up-to-date app. */
     static final class App {
@@ -59,6 +62,8 @@ final class AppSources {
             {"com.limelight.noir", "github.com/ClassicOldSong/moonlight-android"},
             {"io.github.expertlizard56.homewatch.tv", "github.com/ExpertLizard56/home-watch"},
             {"com.gathin.tvhome", "github.com/ExpertLizard56/streambox-home"},
+            {"app.tv", "github.com/ExpertLizard56/app-updates/releases/tag/tv"},
+            {"app.music", "github.com/ExpertLizard56/app-updates/releases/tag/music"},
     };
 
     /** The known apps before 0.1.2: a box set up earlier already had the chance to list (or drop) these. */
@@ -169,9 +174,13 @@ final class AppSources {
                 Matcher github = GITHUB.matcher(source);
                 String lower = source.toLowerCase(java.util.Locale.ROOT);
                 boolean releasesPage = github.find() && !lower.contains("/download/") && !lower.endsWith(".apk");
-                String found = releasesPage ? fromGitHub(context, prefs, app, github.group(1), github.group(2))
+                Matcher release = RELEASE.matcher(source);
+                String found = releasesPage ? fromGitHub(context, prefs, app, github.group(1), github.group(2),
+                        release.find() ? release.group(1) : null)
                         : fromLink(context, prefs, app, source);
                 if (found != null) setStatus(prefs, app.pkg, found);
+                // Nothing new, and an earlier look had failed: that's over.
+                else if (status(context, app.pkg).startsWith("Couldn't check")) setStatus(prefs, app.pkg, "Up to date");
             } catch (Exception e) {
                 setStatus(prefs, app.pkg, "Couldn't check: " + e.getMessage());
                 Log.i(TAG, app.pkg + ": " + e);
@@ -179,16 +188,21 @@ final class AppSources {
         }
     }
 
-    /** The newest release on GitHub: skipped if already looked at, else its file for this box is downloaded. */
-    private static String fromGitHub(Context context, SharedPreferences prefs, App app, String owner, String repo)
-            throws Exception {
+    /**
+     * The newest release on GitHub, or the one named `only`: skipped if already looked at, else its file for this box is
+     * downloaded. A named release keeps its tag while its files change, so there the file is what was looked at.
+     */
+    private static String fromGitHub(Context context, SharedPreferences prefs, App app, String owner, String repo,
+            String only) throws Exception {
         String name = repo.replaceAll("\\.git$", "");
-        JSONObject release = new JSONObject(Jobs.get("https://api.github.com/repos/" + owner + "/" + name + "/releases/latest"));
+        JSONObject release = new JSONObject(Jobs.get("https://api.github.com/repos/" + owner + "/" + name + "/releases/"
+                + (only == null ? "latest" : "tags/" + only)));
         String tag = release.getString("tag_name");
-        if (tag.equals(prefs.getString("seen." + app.pkg, null))) return null;
         JSONObject asset = apkFor(release.getJSONArray("assets"));
+        String mark = only == null || asset == null ? tag : tag + "|" + asset.getString("name") + "|" + asset.optLong("id");
+        if (mark.equals(prefs.getString("seen." + app.pkg, null))) return null;
         if (asset == null) {
-            prefs.edit().putString("seen." + app.pkg, tag).apply();
+            prefs.edit().putString("seen." + app.pkg, mark).apply();
             return "Release " + tag + " has no .apk";
         }
         File apk = new File(context.getCacheDir(), app.pkg + ".apk");
@@ -198,7 +212,7 @@ final class AppSources {
             throw new Exception("the download didn't match GitHub's checksum");
         }
         String result = keepIfNewer(context, prefs, app, apk, tag);
-        prefs.edit().putString("seen." + app.pkg, tag).apply();
+        prefs.edit().putString("seen." + app.pkg, mark).apply();
         return result;
     }
 
@@ -248,7 +262,8 @@ final class AppSources {
         return "Version " + version + " installs when it isn't in use";
     }
 
-    /** The release's .apk for this box: one named for its processor type, else a universal one, else the only one. */
+    /** The release's .apk for this box: one named for its processor type, else a universal one, else the only one
+     *  (of several versions of one file, the newest). */
     static JSONObject apkFor(JSONArray assets) throws Exception {
         StringBuilder names = new StringBuilder();
         for (int i = 0; i < assets.length(); i++) {
@@ -281,6 +296,14 @@ final class AppSources {
                 continue;
             }
             File apk = new File(context.getCacheDir(), app.pkg + ".apk");
+            PackageInfo waiting = context.getPackageManager().getPackageArchiveInfo(apk.getPath(), 0);
+            if (waiting != null && waiting.getLongVersionCode() <= installedCode(context, app.pkg)) {
+                // The app updated itself meanwhile.
+                apk.delete();
+                prefs.edit().remove("pending." + app.pkg).apply();
+                setStatus(prefs, app.pkg, "Up to date");
+                continue;
+            }
             try {
                 String result = apk.exists() ? SelfAdb.install(context, apk) : "the download is gone";
                 if (!result.contains("Success") && !result.contains("Failure") && apk.exists()) continue;
