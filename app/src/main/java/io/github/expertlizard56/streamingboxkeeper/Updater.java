@@ -5,20 +5,27 @@ import android.util.Log;
 import java.io.File;
 import java.io.InputStream;
 import java.security.MessageDigest;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.json.JSONObject;
 
 /**
- * Keeps StreamBox Keeper itself current from its GitHub releases (its listing in the app updates, AppSources, with app
- * updates switched on; Check asks once a day): it asks for the newest
- * release, and if its version is higher than this one, downloads its APK, checks it against GitHub's own SHA-256, and
+ * Keeps StreamBox Keeper itself current from GitHub (its listing in the app updates, AppSources, with app
+ * updates switched on; Check asks once a day): it looks at the release SOURCE names, which always holds the newest
+ * file, and if that file's version is higher than this one, downloads its APK, checks it against GitHub's own SHA-256, and
  * installs it silently through SelfAdb. Android only accepts it if it's signed with the same key as the installed app,
  * so a copy built by someone else is never replaced by ours (or the other way round).
  */
 final class Updater {
 
     private static final String TAG = "BoxUpdater";
-    /** The public repository whose releases carry streambox-keeper-<version>.apk. */
-    static final String REPO = "ExpertLizard56/streambox-keeper";
+    /** The public repository that holds the box apps, a release each. */
+    static final String REPO = "ExpertLizard56/android-tv-boxes";
+    /** The release in it that carries streambox-keeper-<version>.apk. */
+    private static final String RELEASE = "keeper";
+    /** Its page, as the app updates list shows it. */
+    static final String SOURCE = "github.com/" + REPO + "/releases/tag/" + RELEASE;
+    private static final Pattern FILE = Pattern.compile("streambox-keeper-([\\d.]+)\\.apk");
 
     private Updater() {
     }
@@ -55,30 +62,31 @@ final class Updater {
     static void check(Context context) {
         SelfAdb.allowNetworkWhileAsleep(context);
         try {
-            JSONObject release = new JSONObject(Jobs.get("https://api.github.com/repos/" + REPO + "/releases/latest"));
-            String tag = release.getString("tag_name");
+            JSONObject release = new JSONObject(Jobs.get("https://api.github.com/repos/" + REPO + "/releases/tags/" + RELEASE));
             String have = Jobs.installedVersion(context, context.getPackageName());
             android.content.SharedPreferences prefs = context.getSharedPreferences("keeper", Context.MODE_PRIVATE);
             String pkg = context.getPackageName();
-            if (Jobs.compare(tag, have) <= 0) {
+            JSONObject asset = null;
+            String version = null;
+            for (int i = 0; i < release.getJSONArray("assets").length(); i++) {
+                JSONObject a = release.getJSONArray("assets").getJSONObject(i);
+                Matcher file = FILE.matcher(a.getString("name"));
+                if (file.matches() && (version == null || Jobs.compare(file.group(1), version) > 0)) {
+                    asset = a;
+                    version = file.group(1);
+                }
+            }
+            if (asset == null) {
+                AppSources.setStatus(prefs, pkg, "Release " + RELEASE + " has no .apk");
+                noteCheck(context, Outcome.NO_APK, RELEASE);
+                return;
+            }
+            if (Jobs.compare(version, have) <= 0) {
                 AppSources.setStatus(prefs, pkg, "Up to date");
                 noteCheck(context, Outcome.UP_TO_DATE, have);
                 return;
             }
-            JSONObject asset = null;
-            for (int i = 0; i < release.getJSONArray("assets").length(); i++) {
-                JSONObject a = release.getJSONArray("assets").getJSONObject(i);
-                if (a.getString("name").matches("streambox-keeper-[\\d.]+\\.apk")
-                        || a.getString("name").matches("streaming-box-keeper-[\\d.]+\\.apk")) {  // the name before 0.1.1
-                    asset = a;
-                }
-            }
-            if (asset == null) {
-                AppSources.setStatus(prefs, pkg, "Release " + tag + " has no .apk");
-                noteCheck(context, Outcome.NO_APK, tag);
-                return;
-            }
-            Log.i(TAG, "updating " + have + " -> " + tag);
+            Log.i(TAG, "updating " + have + " -> " + version);
             File apk = new File(context.getCacheDir(), "streambox-keeper-update.apk");
             Jobs.download(asset.getString("browser_download_url"), apk);
             if (!Jobs.digestMatches(asset, apk)) {
@@ -88,7 +96,6 @@ final class Updater {
                 apk.delete();
                 return;
             }
-            String version = tag.replaceFirst("^v", "");
             // Written first: this app stops as it's replaced, so nothing after a successful install runs.
             AppSources.setStatus(prefs, pkg, "Updated to " + version);
             Jobs.note(prefs, "lastAppUpdate", "StreamBox Keeper " + version);
@@ -103,7 +110,7 @@ final class Updater {
                 noteCheck(context, Outcome.FAILED, "Android refused " + version);
             }
         } catch (java.io.FileNotFoundException e) {
-            // GitHub answers 404 for releases/latest while the repository has no release.
+            // GitHub answers 404 while the repository has no such release.
             Log.i(TAG, "no release yet");
             noteCheck(context, Outcome.NO_RELEASE, null);
         } catch (Exception e) {

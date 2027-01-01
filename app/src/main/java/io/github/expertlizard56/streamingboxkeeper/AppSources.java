@@ -55,13 +55,14 @@ final class AppSources {
 
     /** Ready-made sources, offered when the app is on the box: package, GitHub page. */
     static final String[][] KNOWN = {
-            {"io.github.expertlizard56.streamingboxkeeper", "github.com/" + Updater.REPO},
+            {"io.github.expertlizard56.streamingboxkeeper", Updater.SOURCE},
             {"org.smarttube.stable", "github.com/yuliskov/SmartTube"},
             {"org.smarttube.beta", "github.com/yuliskov/SmartTube"},
             {"com.limelight", "github.com/moonlight-stream/moonlight-android"},
             {"com.limelight.noir", "github.com/ClassicOldSong/moonlight-android"},
             {"io.github.expertlizard56.homewatch.tv", "github.com/ExpertLizard56/home-watch"},
-            {"com.gathin.tvhome", "github.com/ExpertLizard56/streambox-home"},
+            {"com.gathin.tvhome", "github.com/" + Updater.REPO + "/releases/tag/home"},
+            {"io.github.expertlizard56.support", "github.com/" + Updater.REPO + "/releases/tag/remote-access"},
             {"app.tv", "github.com/ExpertLizard56/app-updates/releases/tag/tv"},
             {"app.music", "github.com/ExpertLizard56/app-updates/releases/tag/music"},
     };

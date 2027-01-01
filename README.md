@@ -34,7 +34,7 @@ the box while nobody is using it.
   you'd type into the Downloader app), its GitHub page, or a link to its .apk. Checked once a day, installed when the
   app isn't on screen or playing sound. It only installs the same app, newer, and Android refuses an update signed by anyone else.
   StreamBox Keeper itself, SmartTube, Moonlight, [Home Watch](https://github.com/ExpertLizard56/home-watch) and
-  the [StreamBox Home](https://github.com/ExpertLizard56/streambox-home) home screen, and the TV and Music apps for
+  the [StreamBox Home](https://github.com/ExpertLizard56/streambox-home) home screen, StreamBox Remote Access, and the TV and Music apps for
   [Media Hub](https://github.com/ExpertLizard56/media-hub) go on
   the list by themselves when they're on the box (take one off and it stays off). Its own updates install right away;
   switch app updates on to get them.
@@ -60,8 +60,8 @@ Every feature has its own switch in the app. Nothing happens on screen while you
 ## Install
 
 1. On the box, install **Downloader** (by AFTVnews) from the Play Store.
-2. In Downloader, open the newest `streambox-keeper-<version>.apk` from this page's
-   [Releases](https://github.com/ExpertLizard56/streambox-keeper/releases), and install it.
+2. In Downloader, open the newest `streambox-keeper-<version>.apk` from the
+   [Android TV boxes page](https://github.com/ExpertLizard56/android-tv-boxes/releases/tag/keeper), and install it.
 3. Open **StreamBox Keeper** from your apps and follow the set-up steps at the top.
 
 ## Privacy
